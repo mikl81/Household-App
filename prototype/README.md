@@ -17,8 +17,12 @@ An internet connection is only needed for the Google Fonts; the page works witho
 ## What it covers
 
 - Month-by-month calendar with each day's income and expenses next to its events
-- Events, tasks, errands, chores and bills on each day, each opening a detail pop-up
-- Separate budget view: spreadsheet-style editable tables, a spending-by-category pie chart, a daily spending heat map and upcoming bills
+- Events, tasks, errands, chores and bills on each day. One click opens an item's detail pop-up, a double click opens the whole day, and a click on an empty part of a day adds a new item
+- Add and edit form for any event, task, errand or chore, with a rainbow colour wheel to set its colour on the calendar, plus delete
+- Calendar toggle between the events view and a spending heat map
+- Events page: next event, counts for the week and the next 14 days, and each upcoming day's events with Edit
+- Chores page: chores left this week, progress by person, missed chores, and the next 14 days with check-offs that cross the chore out on the calendar
+- Separate budget view: daily spending heat map at the top, spreadsheet-style editable tables, a spending-by-category pie chart and upcoming bills
 - Bank statement / screenshot upload (mocked: any image adds 5 sample transactions)
 - Notification bell and toast pop-ups for bills, reminders and chores
 
