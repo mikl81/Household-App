@@ -1,0 +1,31 @@
+# Four services, as in the architecture doc: API, worker, PostgreSQL, Redis.
+services:
+  api:
+    build: .
+    env_file: .env
+    environment:
+      HH_DATABASE_URL: postgresql+asyncpg://household:household@db:5432/household
+      HH_REDIS_URL: redis://redis:6379/0
+    ports: ["8000:8000"]
+    depends_on: [db, redis]
+  worker:
+    build: .
+    command: ["arq", "app.worker.settings.WorkerSettings"]
+    env_file: .env
+    environment:
+      HH_DATABASE_URL: postgresql+asyncpg://household:household@db:5432/household
+      HH_REDIS_URL: redis://redis:6379/0
+    depends_on: [db, redis]
+  db:
+    image: postgres:16
+    environment:
+      POSTGRES_USER: household
+      POSTGRES_PASSWORD: household
+      POSTGRES_DB: household
+    ports: ["5432:5432"]
+    volumes: [pgdata:/var/lib/postgresql/data]
+  redis:
+    image: redis:7
+    ports: ["6379:6379"]
+volumes:
+  pgdata:
