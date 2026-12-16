@@ -2,6 +2,7 @@ import { useEffect, useRef } from 'react';
 import { money2 } from '../../lib/money';
 import { useUi } from '../../state/ui';
 import { useNotifications } from './useNotifications';
+import { PushToggle } from './PushToggle';
 import { useReminders } from './useReminders';
 
 export function NotificationPanel() {
@@ -53,7 +54,8 @@ export function NotificationPanel() {
           </li>
         ))}
       </ul>
-      <div style={{ padding: 16, borderTop: '1px solid var(--line)' }}>
+      <div className="pfoot">
+        <PushToggle />
         <button
           style={{ width: '100%' }}
           onClick={() => {

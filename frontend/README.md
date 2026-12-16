@@ -37,3 +37,12 @@ src/
 ## Connecting the backend later
 
 The store in `state/household.tsx` is the one place data changes. Its actions (`addItem`, `updateItem`, `setDone`, `addTransactions`, `updateTransaction`, `setBudget`) map onto the FastAPI modules in the architecture doc (`/api/h/{household_id}/calendar`, `/chores`, `/budget`). Swap the in-memory reducer for API calls and replace `createSampleData()` with fetched data. The upload dialog's simulated reading becomes a call to the budget module's import endpoint, and reminders come from the worker instead of page timers.
+
+## Installing on iPad (PWA)
+
+The built app is an installable web app. Host `dist/` over HTTPS, open it in Safari on the iPad, tap Share, then **Add to Home Screen**. It then opens full screen with its own icon.
+
+- `public/manifest.webmanifest` and `public/icons/` give the name, colours and icons; `index.html` has the Apple home-screen tags.
+- `public/sw.js` caches the app so it opens offline (API calls always go to the network) and shows web push notifications. Bump `VERSION` in it when you change it.
+- Web push on iPad needs iPadOS 16.4+ and the app added to the Home Screen. Set `VITE_VAPID_PUBLIC_KEY` (see `.env.example`); the panel's "Turn on device reminders" button then subscribes and POSTs the subscription to `api/push/subscriptions`. The backend still needs that endpoint and a worker job that sends `{ title, body, type, itemId }` payloads.
+- The service worker only registers in production builds (`npm run build && npm run preview`), not in `npm run dev`.
