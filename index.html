@@ -1,0 +1,74 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Household app prototype</title>
+<meta name="claude:search" content="A clickable prototype of a household app with a month calendar, events and chores pages, a budget tracker and reminders. Each calendar day shows events, tasks, errands, chores, bills and that day's income and spending; one click opens an item, a double click opens the whole day, and clicking an empty part of a day adds an event with a rainbow colour wheel. The calendar can switch to a spending heat map, chores can be checked off, and a budget view has a spreadsheet-style table, pie chart and heat map. Black and white with a mint accent, like a family organiser or shared planner app.">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Space+Grotesk:wght@500;700&family=Inter:wght@400;500;600&display=swap" rel="stylesheet">
+<link rel="stylesheet" href="css/styles.css">
+</head>
+<body>
+<header><div class="wrap">
+ <h1>Household</h1>
+ <nav aria-label="Sections"><a href="#calendar" id="nav-calendar">Calendar</a><a href="#events" id="nav-events">Events</a><a href="#chores" id="nav-chores">Chores</a><a href="#budget" id="nav-budget">Budget</a></nav>
+ <button id="upl">Upload statement</button>
+ <button class="bell" id="bell" aria-label="Notifications"><svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M6 8a6 6 0 0 1 12 0c0 7 3 9 3 9H3s3-2 3-9"/><path d="M10.3 21a1.9 1.9 0 0 0 3.4 0"/></svg><b id="badge">0</b></button>
+</div></header>
+
+<main class="wrap">
+ <section id="v-calendar">
+  <div class="calhead">
+   <h2 id="mtitle">Month</h2>
+   <button id="prev" aria-label="Previous month">‹</button>
+   <button id="tod">Today</button>
+   <button id="next" aria-label="Next month">›</button>
+  </div>
+  <div class="sum" id="msum"></div>
+  <div class="bar2">
+   <div class="seg" role="group" aria-label="Calendar view"><button id="m-events" aria-pressed="true">Events</button><button id="m-spend" aria-pressed="false">Spending heat map</button></div>
+   <div class="legend" id="legend"></div>
+  </div>
+  <div class="grid" id="grid"></div>
+  <p class="note" id="calnote">Click an item to open it, double-click a day to see the whole day, and click an empty part of a day to add something. Sample data for a household of Michael, Jordan and Ava.</p>
+ </section>
+
+ <section id="v-events" hidden></section>
+ <section id="v-chores" hidden></section>
+
+ <section id="v-budget" hidden>
+  <div class="hero">
+   <div class="f"><h2 id="bhead">Budget</h2><p id="bsub"></p>
+    <div class="row" style="margin-top:auto"><button id="bprev" aria-label="Previous month">‹</button><button id="bnext" aria-label="Next month">›</button></div></div>
+   <div class="stats" id="bstats"></div>
+  </div>
+  <div class="card"><h3 id="heattitle">Daily spending</h3><p class="sub">Darker days cost more. Click a day to see what was spent.</p><div class="heat" id="heat"></div><div class="scale" id="scale" style="margin-top:10px"></div></div>
+  <div class="cols">
+   <div>
+    <div class="card"><h3>Monthly budget</h3><p class="sub">Edit any budgeted amount; spent and remaining update like a spreadsheet.</p>
+     <div class="scroll"><table class="sheet" id="btable"></table></div></div>
+    <div class="card"><h3>Transactions</h3><p class="sub">Every cell is editable. Changes show on the calendar right away.</p>
+     <div class="scroll"><table class="sheet" id="ttable"></table></div>
+     <div class="row"><button id="addrow">Add row</button><button id="upl2">Upload statement</button></div></div>
+   </div>
+   <div>
+    <div class="card"><h3>Where the money went</h3><p class="sub">Spending by category this month</p><div class="pie" id="pie"></div></div>
+    <div class="card"><h3>Upcoming bills</h3><ul class="plist" id="bills"></ul></div>
+   </div>
+  </div>
+ </section>
+</main>
+
+<div class="ov" id="ov" role="dialog" aria-modal="true"><div class="modal" id="modal"></div></div>
+<aside class="panel" id="panel" aria-label="Notifications">
+ <header><div class="wrap" style="display:flex;align-items:center;gap:8px;padding:14px 16px"><h2>Notifications</h2><button id="pclose">Close</button></div></header>
+ <ul class="nlist" id="nlist"></ul>
+ <div style="padding:16px;border-top:1px solid var(--line)"><button id="demo" style="width:100%">Show sample pop-up reminders</button></div>
+</aside>
+<div class="toasts" id="toasts" aria-live="polite"></div>
+<div class="tip" id="tip"></div>
+
+<script src="js/app.js"></script>
+</body>
+</html>
