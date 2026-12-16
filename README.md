@@ -2,6 +2,8 @@
 
 - **React app:** [`frontend/`](frontend/README.md), the clickable React + TypeScript front end. Start here for new work.
 - **Static prototype:** `index.html`, `css/` and `js/` at the root, the original design reference described below.
+- **Host it on your PC:** [`HOSTING.md`](HOSTING.md), Docker Compose for the React app, backend, Postgres and Redis, with HTTPS through Tailscale.
+- **Backend:** [`backend/`](backend/README.md), the FastAPI modular monolith.
 
 ## Static prototype
 

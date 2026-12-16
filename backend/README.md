@@ -17,9 +17,14 @@ arq app.worker.settings.WorkerSettings
 pytest                             # uses SQLite; set HH_DATABASE_URL to run on Postgres
 ```
 
-Migrations: no revision is committed yet. Run
-`alembic revision --autogenerate -m "initial schema"` against Postgres, then add
-the row-level-security policies (the template in `alembic/script.py.mako` shows how).
+Migrations: `alembic/versions/0001_initial_schema.py` creates every table. Run
+`alembic upgrade head` (the root `compose.yaml` does this for you). For new tables,
+`alembic revision --autogenerate -m "..."` against Postgres. Row-level-security
+policies are still a TODO (the template in `alembic/script.py.mako` shows how).
+
+To host the whole app (front end included) on a PC, use the root `compose.yaml`:
+see [../HOSTING.md](../HOSTING.md). The `docker-compose.yml` here is for backend
+development only.
 
 ## Layout
 
