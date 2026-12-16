@@ -1,6 +1,12 @@
 # Household App: clickable prototype
 
-A single-file, front-end-only prototype of the Household App (calendar, budget, chores, notifications). It uses no build step or backend. All data is sample data generated relative to the current month, and nothing is saved.
+A front-end-only prototype of the Household App (calendar, budget, chores, notifications). It uses no build step or backend. All data is sample data generated relative to the current month, and nothing is saved.
+
+## Files
+
+- `index.html`: the page structure
+- `css/styles.css`: all styles
+- `js/app.js`: sample data and all behaviour (calendar, events, chores, budget, upload, notifications)
 
 ## How to open it
 
@@ -9,7 +15,7 @@ A single-file, front-end-only prototype of the Household App (calendar, budget, 
 
   ```bash
   python -m http.server 8000
-  # then visit http://localhost:8000/prototype/
+  # then visit http://localhost:8000/
   ```
 
 An internet connection is only needed for the Google Fonts; the page works without it using fallback fonts.
