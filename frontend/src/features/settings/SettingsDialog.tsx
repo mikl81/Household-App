@@ -2,6 +2,7 @@ import { useState } from 'react';
 import { applyTheme, getTheme, type Theme } from '../../lib/theme';
 import { useHousehold } from '../../state/household';
 import { useUi } from '../../state/ui';
+import { AppIconPicker } from './AppIconPicker';
 import { PushToggle } from '../notifications/PushToggle';
 import { useReminders } from '../notifications/useReminders';
 
@@ -39,6 +40,11 @@ export function SettingsDialog() {
             </button>
           ))}
         </div>
+      </section>
+
+      <section>
+        <h3>Home Screen icon</h3>
+        <AppIconPicker />
       </section>
 
       <section>
