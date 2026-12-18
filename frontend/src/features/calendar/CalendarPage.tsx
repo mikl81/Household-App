@@ -1,7 +1,7 @@
 import { useRef, type MouseEvent } from 'react';
 import { HEAT_RAMP, heatStep, itemColor, TYPES } from '../../data/constants';
 import { itemsOn, sums, txOn } from '../../data/selectors';
-import { dayKey, fmtDay, monthKey, MONTHS, parseDay, TODAY, WEEKDAYS_SHORT, type DayKey } from '../../lib/dates';
+import { dayKey, fmtDay, monthKey, MONTHS, parseDay, WEEKDAYS_SHORT, type DayKey } from '../../lib/dates';
 import { money } from '../../lib/money';
 import { useHousehold } from '../../state/household';
 import { useUi } from '../../state/ui';
@@ -10,15 +10,12 @@ const DOUBLE_CLICK_MS = 240;
 
 export function CalendarPage() {
   const { items, transactions } = useHousehold();
-  const { month, shiftMonth, setMonth, calendarMode, setCalendarMode, setDialog } = useUi();
+  const { month, day, today, calendarMode, setCalendarMode, setDialog } = useUi();
   const heat = calendarMode === 'spending';
   const y = month.getFullYear();
   const m = month.getMonth();
   const mk = monthKey(month);
 
-  const monthTx = transactions.filter((t) => t.date.startsWith(mk));
-  const totals = sums(monthTx);
-  const billsDue = items.filter((i) => i.type === 'bill' && i.date.startsWith(mk) && i.date > TODAY).reduce((a, b) => a + (b.amount ?? 0), 0);
 
   const first = new Date(y, m, 1).getDay();
   const cells = Math.ceil((first + new Date(y, m + 1, 0).getDate()) / 7) * 7;
@@ -49,18 +46,7 @@ export function CalendarPage() {
 
   return (
     <section>
-      <div className="calhead">
-        <h2>{MONTHS[m]} {y}</h2>
-        <button aria-label="Previous month" onClick={() => shiftMonth(-1)}>‹</button>
-        <button onClick={() => setMonth(new Date(parseDay(TODAY).getFullYear(), parseDay(TODAY).getMonth(), 1))}>Today</button>
-        <button aria-label="Next month" onClick={() => shiftMonth(1)}>›</button>
-      </div>
-      <div className="sum">
-        <div>Income so far<strong className="inc">{money(totals.income)}</strong></div>
-        <div>Spent so far<strong>{money(totals.spent)}</strong></div>
-        <div>Net<strong>{money(totals.income - totals.spent)}</strong></div>
-        <div>Bills still due<strong>{money(billsDue)}</strong></div>
-      </div>
+      <h2 className="sr-only">{MONTHS[m]} {y}</h2>
       <div className="bar2">
         <div className="seg" role="group" aria-label="Calendar view">
           <button aria-pressed={!heat} onClick={() => setCalendarMode('events')}>Events</button>
@@ -86,13 +72,13 @@ export function CalendarPage() {
           const out = !k.startsWith(mk);
           const s = sums(txOn(transactions, k));
           if (heat) {
-            const future = k > TODAY;
+            const future = k > today;
             const st = heatStep(s.spent, max);
             const tone = future ? '' : st >= 3 ? 'dk' : st >= 0 ? 'lt' : '';
             return (
               <div
                 key={k}
-                className={`day hm ${tone} ${k === TODAY ? 'today' : ''}`}
+                className={`day hm ${tone} ${k === today ? 'today' : ''} ${k === day && k !== today ? 'sel' : ''}`}
                 style={{ background: future ? 'var(--panel)' : st < 0 ? 'var(--soft)' : HEAT_RAMP[st], opacity: out ? 0.5 : 1 }}
                 onClick={() => setDialog({ kind: 'day', date: k })}
               >
@@ -114,7 +100,7 @@ export function CalendarPage() {
           return (
             <div
               key={k}
-              className={`day ${out ? 'out' : ''} ${k === TODAY ? 'today' : ''}`}
+              className={`day ${out ? 'out' : ''} ${k === today ? 'today' : ''} ${k === day && k !== today ? 'sel' : ''}`}
               onClick={(e) => onDayClick(e, k)}
               onDoubleClick={() => onDayDoubleClick(k)}
             >

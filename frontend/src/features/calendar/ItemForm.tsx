@@ -1,7 +1,7 @@
 import { useState, type FormEvent } from 'react';
 import { EDITABLE_TYPES, PEOPLE, TYPES } from '../../data/constants';
 import type { EditableType, Item } from '../../data/types';
-import { firstOfMonth, from24, monthKey, parseDay, shortDay, to24, type DayKey } from '../../lib/dates';
+import { from24, monthKey, shortDay, to24, type DayKey } from '../../lib/dates';
 import { useHousehold } from '../../state/household';
 import { useUi } from '../../state/ui';
 import { ColorWheel } from './ColorWheel';
@@ -15,7 +15,7 @@ interface Props {
 /** Add or edit an event, task, errand or chore. */
 export function ItemForm({ item, date, type }: Props) {
   const { addItem, updateItem, deleteItem } = useHousehold();
-  const { setDialog, toast, month, setMonth } = useUi();
+  const { setDialog, toast, month, setDay } = useUi();
   const editing = !!item;
   const [f, setF] = useState({
     title: item?.title ?? '',
@@ -38,7 +38,7 @@ export function ItemForm({ item, date, type }: Props) {
     const data = { title, type: f.type, date: f.date, time: from24(f.time), who: f.who.trim(), where: f.where.trim(), notes: f.notes.trim(), color: f.color };
     if (item) updateItem(item.id, data);
     else addItem({ ...data, done: false });
-    if (!f.date.startsWith(monthKey(month))) setMonth(firstOfMonth(parseDay(f.date)));
+    if (!f.date.startsWith(monthKey(month))) setDay(f.date);
     setDialog(null);
     toast({ type: f.type, title: editing ? 'Changes saved' : `${TYPES[f.type].name} added`, body: `${title} · ${shortDay(f.date)}${data.time ? ` at ${data.time}` : ''}` });
   };

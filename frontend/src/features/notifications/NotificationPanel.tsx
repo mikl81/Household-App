@@ -2,13 +2,10 @@ import { useEffect, useRef } from 'react';
 import { money2 } from '../../lib/money';
 import { useUi } from '../../state/ui';
 import { useNotifications } from './useNotifications';
-import { PushToggle } from './PushToggle';
-import { useReminders } from './useReminders';
 
 export function NotificationPanel() {
   const { panelOpen, setPanelOpen, setDialog } = useUi();
   const groups = useNotifications();
-  const { showSamples } = useReminders();
   const closeRef = useRef<HTMLButtonElement>(null);
 
   useEffect(() => {
@@ -54,18 +51,7 @@ export function NotificationPanel() {
           </li>
         ))}
       </ul>
-      <div className="pfoot">
-        <PushToggle />
-        <button
-          style={{ width: '100%' }}
-          onClick={() => {
-            setPanelOpen(false);
-            showSamples();
-          }}
-        >
-          Show sample pop-up reminders
-        </button>
-      </div>
+      <p className="note pfoot" style={{ margin: 0 }}>Device reminders and sample pop-ups are in Settings.</p>
     </aside>
   );
 }

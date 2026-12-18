@@ -35,29 +35,31 @@ function Row({ i }: { i: Item }) {
 
 export function ChoresPage() {
   const { items } = useHousehold();
-  const { setDialog } = useUi();
+  const { setDialog, day, today } = useUi();
+  const isToday = day === today;
 
-  const weekStart = addDays(TODAY, -parseDay(TODAY).getDay());
+  // The week and the 14-day list follow the day picked in the header; "missed" is always as of today.
+  const weekStart = addDays(day, -parseDay(day).getDay());
   const weekEnd = addDays(weekStart, 6);
   const chores = items.filter((i) => i.type === 'chore');
   const week = chores.filter((i) => i.date >= weekStart && i.date <= weekEnd);
   const left = week.filter((i) => !i.done);
   const doneCount = week.length - left.length;
-  const missed = chores.filter((i) => !i.done && i.date < TODAY && i.date >= addDays(TODAY, -14)).sort(byDateTime);
-  const next = chores.filter((i) => !i.done && i.date >= TODAY).sort(byDateTime)[0];
+  const missed = chores.filter((i) => !i.done && i.date < today && i.date >= addDays(today, -14)).sort(byDateTime);
+  const next = chores.filter((i) => !i.done && i.date >= day).sort(byDateTime)[0];
 
   return (
     <section>
       <div className="hero">
         <div className="f">
-          <h2>{left.length ? `${left.length} chore${left.length > 1 ? 's' : ''} left this week` : 'Every chore is done this week'}</h2>
+          <h2>{left.length ? `${left.length} chore${left.length > 1 ? 's' : ''} left ${isToday ? 'this' : 'that'} week` : `Every chore is done ${isToday ? 'this' : 'that'} week`}</h2>
           <p>
             {doneCount} of {week.length} done
             {next && ` · next: ${next.title}, ${whenPhrase(next.date)}${next.time ? ` at ${next.time}` : ''} (${next.who})`}
           </p>
           <div className="prog"><i style={{ width: `${week.length ? (doneCount / week.length) * 100 : 0}%` }} /></div>
           <div className="row" style={{ marginTop: 'auto' }}>
-            <button className="pri" onClick={() => setDialog({ kind: 'form', date: TODAY, type: 'chore' })}>Add a chore</button>
+            <button className="pri" onClick={() => setDialog({ kind: 'form', date: day, type: 'chore' })}>Add a chore</button>
           </div>
         </div>
         <div className="side">
@@ -91,12 +93,12 @@ export function ChoresPage() {
 
       <div className="toolbar"><h2>Next 14 days</h2></div>
       <ul className="days">
-        {range(TODAY, 14).map((k) => {
+        {range(day, 14).map((k) => {
           const c = chores.filter((i) => i.date === k).sort(byDateTime);
           if (!c.length) return null;
           return (
             <li key={k} className="drow">
-              <h3>{relDay(k)}<small>{subDay(k)}</small></h3>
+              <h3>{relDay(k, today)}<small>{subDay(k)}</small></h3>
               <div>{c.map((i) => <Row key={i.id} i={i} />)}</div>
             </li>
           );
