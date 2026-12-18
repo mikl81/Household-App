@@ -67,7 +67,7 @@ export function Header({ route }: { route: Route }) {
   const count = useNotifications().reduce((n, g) => n + g.items.length, 0);
   const ref = useRef<HTMLElement>(null);
 
-  // Pages that scroll inside a section (Events) size themselves to the space under the header.
+  // styles.css keeps focus and anchors clear of the pinned header with this height.
   useEffect(() => {
     const el = ref.current;
     if (!el) return;

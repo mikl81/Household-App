@@ -33,7 +33,7 @@ export function EventsPage() {
   const busiest = [...perDay.entries()].sort((a, b) => b[1] - a[1] || a[0].localeCompare(b[0]))[0];
 
   return (
-    <section className="evpage">
+    <section>
       <div className="hero">
         <div className="f">
           <span className="tag" style={{ color: 'inherit', ['--k' as string]: 'var(--fieldink)' }}>
@@ -76,7 +76,7 @@ export function EventsPage() {
         <h2>Next 14 days</h2>
         <span className="note" style={{ margin: 0 }}>Tap an event for details or Edit to change it.</span>
       </div>
-      <ul className="days scrollsec" tabIndex={0} aria-label="Events in the next 14 days">
+      <ul className="days">
         {upcoming.length === 0 && <li className="drow"><p>Nothing in the next two weeks.</p></li>}
         {days.map((k) => {
           const evs = upcoming.filter((i) => i.date === k);

@@ -145,20 +145,12 @@ header button{border-color:currentColor;background:transparent;color:inherit}
 .ev p{margin:2px 0 0;font-size:14px;color:var(--mute)}
 .ev button{min-height:36px}
 @media(max-width:600px){.ev{grid-template-columns:minmax(0,1fr) auto}.ev time{grid-column:1/-1}}
-/* events: the 14-day list scrolls inside its own section, so the day overview stays put */
+/* events: the chosen day's overview */
 .dayov{list-style:none;margin:4px 0 0;padding:0;display:flex;flex-direction:column;gap:6px}
 .dayov button{display:flex;gap:14px;align-items:baseline;width:100%;text-align:left;border:0;border-radius:10px;background:light-dark(#ffffff8c,#ffffff12);color:inherit;padding:8px 12px;min-height:52px;font-weight:400;box-shadow:inset 4px 0 0 var(--k)}
 .dayov time{font-weight:700;font-variant-numeric:tabular-nums;flex:none;min-width:5.5em}
 .dayov b{display:block;font-size:18px}
 .dayov small{font-size:14px;opacity:.75}
-.scrollsec{overflow-y:auto;overscroll-behavior:contain;max-height:70dvh;border-bottom:1px solid var(--line);scrollbar-gutter:stable}
-.scrollsec:focus-visible{outline-offset:-3px}
-@media(min-width:761px){
- .evpage{display:flex;flex-direction:column;height:calc(100dvh - var(--hdr,72px));min-height:560px;padding-bottom:max(16px,env(safe-area-inset-bottom))}
- .evpage .hero{flex:none}
- .evpage .scrollsec{flex:1;min-height:200px;max-height:none;margin-bottom:0}
- main.wrap:has(.evpage){padding-bottom:0}
-}
 .toolbar{display:flex;gap:10px;flex-wrap:wrap;align-items:center;justify-content:space-between;margin:8px 0 12px}
 .toolbar h2{font-size:26px}
 
