@@ -3,6 +3,7 @@ import { ACCENTS, applyAccent, applyTheme, getAccent, getTheme, type Theme } fro
 import { hasName, useHousehold } from '../../state/household';
 import { addDays, parseDay } from '../../lib/dates';
 import { useUi } from '../../state/ui';
+import { AppIconPicker } from './AppIconPicker';
 import { PushToggle } from '../notifications/PushToggle';
 import { useReminders } from '../notifications/useReminders';
 
@@ -64,6 +65,11 @@ export function SettingsDialog() {
       </section>
 
       <Members />
+
+      <section>
+        <h3>Home Screen icon</h3>
+        <AppIconPicker />
+      </section>
 
       <section>
         <h3>Reminders</h3>
