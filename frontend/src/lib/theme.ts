@@ -20,6 +20,7 @@ export function applyTheme(t: Theme = getTheme()) {
 /**
  * The primary colour: the header, page heroes and highlights. Each is pale enough for near-black
  * text in light mode and bright enough to be the text colour on the dark theme's black field.
+ * When this list changes, update src/data/appIcons.json and run `npm run icons` (see CLAUDE.md).
  */
 export const ACCENTS = [
   { id: 'mint', label: 'Mint', color: '#b8f5d0' },

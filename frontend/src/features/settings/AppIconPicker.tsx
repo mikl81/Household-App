@@ -4,7 +4,7 @@ import { isStandalone } from '../../lib/pwa';
 
 /**
  * Home Screen icon colour. The colours come from src/data/appIcons.json, which
- * mirrors the app's colour tokens in styles.css.
+ * mirrors the primary colours (ACCENTS in lib/theme.ts).
  */
 export function AppIconPicker() {
   const [icon, setIcon] = useState(getAppIcon);

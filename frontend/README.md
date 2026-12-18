@@ -43,7 +43,7 @@ The store in `state/household.tsx` is the one place data changes. Its actions (`
 The built app is an installable web app. Host `dist/` over HTTPS, open it in Safari on the iPad, tap Share, then **Add to Home Screen**. It then opens full screen with its own icon.
 
 - `public/manifest.webmanifest` and `public/icons/` give the name, colours and icons; `index.html` has the Apple home-screen tags.
-- Settings > Home Screen icon lets each person pick an icon colour. iPad and iPhone copy the icon when the app is added, so a new colour shows after removing the app and adding it again. The choices are in `src/data/appIcons.json`; `npm run icons` rebuilds `public/icons/<colour>/`. Keep them in step with the primary colours in `styles.css` (see `CLAUDE.md`).
+- Settings > Home Screen icon lets each person pick an icon colour. iPad and iPhone copy the icon when the app is added, so a new colour shows after removing the app and adding it again. The choices are in `src/data/appIcons.json`; `npm run icons` rebuilds `public/icons/<colour>/`. Keep them in step with the primary colours (`ACCENTS` in `src/lib/theme.ts`, see `CLAUDE.md`).
 - `public/sw.js` caches the app so it opens offline (API calls always go to the network) and shows web push notifications. Bump `VERSION` in it when you change it.
 - Web push on iPad needs iPadOS 16.4+ and the app added to the Home Screen. Set `VITE_VAPID_PUBLIC_KEY` (see `.env.example`); the panel's "Turn on device reminders" button then subscribes and POSTs the subscription to `api/push/subscriptions`. The backend still needs that endpoint and a worker job that sends `{ title, body, type, itemId }` payloads.
 - The service worker only registers in production builds (`npm run build && npm run preview`), not in `npm run dev`.
