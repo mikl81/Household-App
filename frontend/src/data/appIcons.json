@@ -1,0 +1,16 @@
+{
+  "_note": "Home Screen icon choices. Keep in step with the colour tokens in src/styles.css (--field and --c1..--c8, light values). After changing this file run `npm run icons` and commit public/icons/. See CLAUDE.md.",
+  "default": "mint",
+  "options": [
+    { "id": "mint", "name": "Mint", "bg": "#b8f5d0", "token": "--field" },
+    { "id": "night", "name": "Night", "bg": "#0c0c0c", "ink": "#b8f5d0", "token": "--field (dark)" },
+    { "id": "blue", "name": "Blue", "bg": "#257de0", "token": "--c1" },
+    { "id": "orange", "name": "Orange", "bg": "#f47230", "token": "--c2" },
+    { "id": "teal", "name": "Teal", "bg": "#00b894", "token": "--c3" },
+    { "id": "gold", "name": "Gold", "bg": "#f2a600", "token": "--c4" },
+    { "id": "pink", "name": "Pink", "bg": "#ee7fac", "token": "--c5" },
+    { "id": "green", "name": "Green", "bg": "#008a17", "token": "--c6" },
+    { "id": "purple", "name": "Purple", "bg": "#6a4ce2", "token": "--c7" },
+    { "id": "red", "name": "Red", "bg": "#ec4647", "token": "--c8" }
+  ]
+}
