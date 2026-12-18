@@ -11,7 +11,8 @@ export function useSetDone() {
       const it = items.find((i) => i.id === id);
       if (!it) return;
       setDone(id, done);
-      toast({ type: it.type, title: `${it.title}: ${done ? 'done' : 'not done'}`, body: 'The calendar is updated.' });
+      const word = it.type === 'bill' ? (done ? 'paid' : 'not paid') : done ? 'done' : 'not done';
+      toast({ type: it.type, title: `${it.title}: ${word}`, body: 'The calendar is updated.' });
     },
     [items, setDone, toast],
   );

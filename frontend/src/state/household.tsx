@@ -1,4 +1,4 @@
-import { createContext, useContext, useMemo, useReducer, type ReactNode } from 'react';
+import { createContext, useCallback, useContext, useEffect, useMemo, useReducer, useState, type ReactNode } from 'react';
 import { createSampleData } from '../data/sampleData';
 import type { Budgets, Category, Item, Transaction } from '../data/types';
 
@@ -52,8 +52,46 @@ function reducer(s: State, a: Action): State {
   }
 }
 
+/** How often an open screen re-fetches, and how old data may get before screens warn that it is stale. */
+export const REFRESH_MS = 5 * 60_000;
+export const STALE_MS = 15 * 60_000;
+
+/**
+ * When the data was last confirmed current, and whether the device is online.
+ * With the API connected, refresh() re-fetches and only moves syncedAt on success,
+ * so a wall iPad that loses its connection shows its age instead of a false "on track".
+ * The in-memory sample data is always current while the device is online.
+ */
+function useSync() {
+  const [syncedAt, setSyncedAt] = useState(() => new Date());
+  const [online, setOnline] = useState(() => navigator.onLine);
+  const refresh = useCallback(() => {
+    if (navigator.onLine) setSyncedAt(new Date());
+  }, []);
+  useEffect(() => {
+    const up = () => {
+      setOnline(true);
+      refresh();
+    };
+    const down = () => setOnline(false);
+    const onShow = () => document.visibilityState === 'visible' && refresh();
+    const id = window.setInterval(refresh, REFRESH_MS);
+    window.addEventListener('online', up);
+    window.addEventListener('offline', down);
+    document.addEventListener('visibilitychange', onShow);
+    return () => {
+      window.clearInterval(id);
+      window.removeEventListener('online', up);
+      window.removeEventListener('offline', down);
+      document.removeEventListener('visibilitychange', onShow);
+    };
+  }, [refresh]);
+  return { syncedAt, online, refresh, markSaved: refresh };
+}
+
 function useHouseholdStore() {
   const [state, dispatch] = useReducer(reducer, undefined, createSampleData);
+  const sync = useSync();
   const actions = useMemo(
     () => ({
       addItem: (item: Omit<Item, 'id'>) => dispatch({ type: 'addItem', item }),
@@ -66,7 +104,10 @@ function useHouseholdStore() {
     }),
     [],
   );
-  return { ...state, ...actions };
+  // Every local change counts as saved; with the API this happens when the write succeeds.
+  const { markSaved } = sync;
+  useEffect(markSaved, [state, markSaved]);
+  return { ...state, ...actions, sync: { syncedAt: sync.syncedAt, online: sync.online, refresh: sync.refresh } };
 }
 
 type Store = ReturnType<typeof useHouseholdStore>;

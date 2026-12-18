@@ -23,8 +23,14 @@ export const addDays = (k: DayKey, n: number): DayKey => {
 
 export const range = (start: DayKey, n: number): DayKey[] => Array.from({ length: n }, (_, i) => addDays(start, i));
 
-const now = new Date();
-export const TODAY: DayKey = dayKey(now.getFullYear(), now.getMonth(), now.getDate());
+/** The day key for a moment in time. */
+export const toDayKey = (d: Date): DayKey => dayKey(d.getFullYear(), d.getMonth(), d.getDate());
+
+/** Today as of page load. Screens left open for long (the home page) use useNow() and toDayKey instead. */
+export const TODAY: DayKey = toDayKey(new Date());
+
+/** "17:30" for a moment in time, to compare with to24(item.time). */
+export const hm = (d: Date) => `${pad(d.getHours())}:${pad(d.getMinutes())}`;
 
 export const monthKey = (d: Date) => `${d.getFullYear()}-${pad(d.getMonth() + 1)}`;
 export const firstOfMonth = (d: Date) => new Date(d.getFullYear(), d.getMonth(), 1);
@@ -32,8 +38,8 @@ export const firstOfMonth = (d: Date) => new Date(d.getFullYear(), d.getMonth(),
 export const fmtDay = (k: DayKey) => parseDay(k).toLocaleDateString('en-US', { weekday: 'long', month: 'long', day: 'numeric' });
 export const shortDay = (k: DayKey) => parseDay(k).toLocaleDateString('en-US', { weekday: 'short', month: 'short', day: 'numeric' });
 
-export function relDay(k: DayKey): string {
-  const d = Math.round((parseDay(k).getTime() - parseDay(TODAY).getTime()) / 864e5);
+export function relDay(k: DayKey, today: DayKey = TODAY): string {
+  const d = Math.round((parseDay(k).getTime() - parseDay(today).getTime()) / 864e5);
   if (d === 0) return 'Today';
   if (d === 1) return 'Tomorrow';
   if (d === -1) return 'Yesterday';
