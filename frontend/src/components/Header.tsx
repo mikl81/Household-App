@@ -3,6 +3,7 @@ import { useNotifications } from '../features/notifications/useNotifications';
 import { MONTHS, parseDay, relDay } from '../lib/dates';
 import { useUi } from '../state/ui';
 import { ROUTES, type Route } from '../state/useRoute';
+import { AppMark } from './AppMark';
 
 const LABELS: Record<Route, string> = { home: 'Home', calendar: 'Calendar', events: 'Events', chores: 'Chores', budget: 'Budget' };
 /** Calendar and Budget show a whole month, so their arrows step by month; the other tabs step by day. */
@@ -82,7 +83,7 @@ export function Header({ route }: { route: Route }) {
       <div className="wrap">
         <h1>
           <a href="#home" className="brand">
-            <img src="./icons/icon.svg" alt="" width="34" height="34" />
+            <AppMark />
             Household
           </a>
         </h1>
