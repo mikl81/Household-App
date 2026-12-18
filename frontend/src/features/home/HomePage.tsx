@@ -2,11 +2,11 @@ import type { CSSProperties, ReactNode } from 'react';
 import { isCheckable, itemColor } from '../../data/constants';
 import { byDateTime } from '../../data/selectors';
 import { CATEGORIES, type Category, type Item } from '../../data/types';
-import { addDays, fmtDay, hm, monthKey, parseDay, relDay, shortDay, to24, toDayKey } from '../../lib/dates';
+import { addDays, hm, monthKey, parseDay, relDay, shortDay, to24, toDayKey } from '../../lib/dates';
 import { money } from '../../lib/money';
-import { useNow } from '../../lib/useNow';
 import { STALE_MS, useHousehold } from '../../state/household';
 import { useUi } from '../../state/ui';
+import { useSetDone } from '../../state/useSetDone';
 
 /** ok: nothing to do. warn: worth a look. bad: act now. */
 type Level = 'ok' | 'warn' | 'bad';
@@ -42,11 +42,11 @@ function Icon({ d, size = 30 }: { d: ReactNode; size?: number }) {
   );
 }
 
-function Row(props: { name: string; href: string; icon: ReactNode; level: Level; status: StatusIcon; verdict: string; figure: ReactNode; note: string; children: ReactNode }) {
+function Row(props: { name: string; id?: string; href: string; icon: ReactNode; level: Level; status: StatusIcon; verdict: string; figure: ReactNode; note: string; children: ReactNode }) {
   return (
-    <section className={`drow2 ${props.level}`} aria-labelledby={`dash-${props.name}`}>
+    <section className={`drow2 ${props.level}`} aria-labelledby={`dash-${props.id ?? props.name}`}>
       <div className="dname">
-        <h3 id={`dash-${props.name}`}>
+        <h3 id={`dash-${props.id ?? props.name}`}>
           <a href={props.href}>
             <Icon d={props.icon} />
             {props.name}
@@ -83,11 +83,16 @@ function Freshness({ now }: { now: Date }) {
 
 export function HomePage() {
   const { items, transactions, budgets, sync } = useHousehold();
-  const { setDialog } = useUi();
-  // Re-read every minute and on wake, so a shared iPad left open never shows yesterday.
-  const now = useNow();
-  const today = toDayKey(now);
+  const { setDialog, now: realNow, day, isToday } = useUi();
+  const setDone = useSetDone();
+  // The dashboard describes the day picked in the header (today by default; the clock
+  // re-reads every minute and on wake, so a shared iPad left open never shows yesterday).
+  // A past day counts as over, so anything unticked is late; a future day hasn't started.
+  const today = day;
+  const realToday = toDayKey(realNow);
+  const now = isToday ? realNow : day < realToday ? new Date(parseDay(day).getTime() + 864e5 - 6e4) : parseDay(day);
   const nowHm = hm(now);
+  const dayName = isToday ? 'Today' : /^(Tomorrow|Yesterday)$/.test(relDay(day, realToday)) ? relDay(day, realToday) : shortDay(day).split(',')[0];
   const open = (id: number) => () => setDialog({ kind: 'item', id });
 
   // Money: this month's spending against the budget and against the calendar.
@@ -195,17 +200,17 @@ export function HomePage() {
 
   return (
     <div className={`dash ${level}`}>
-      <Freshness now={now} />
+      <Freshness now={realNow} />
       <section className="dhead">
         <div>
           <p className="ddate">
-            {fmtDay(today)} <span>· Updated {clock(sync.syncedAt)}</span>
+            {isToday ? '' : day > realToday ? 'Looking ahead · ' : 'Looking back · '}Updated {clock(sync.syncedAt)}
           </p>
           <h2>
             {headline[0]} <em>{headline[1]}</em>
           </h2>
         </div>
-        <p>{reasons.length ? reasons.join(' ') : 'Money, bills, chores and today all look fine.'}</p>
+        <p>{reasons.length ? reasons.join(' ') : `Money, bills, chores and ${isToday ? 'today' : 'the day'} all look fine.`}</p>
       </section>
 
       <div className="drows">
@@ -242,6 +247,7 @@ export function HomePage() {
           )}
         </Row>
 
+
         <Row
           name="Bills"
           href="#budget"
@@ -253,10 +259,11 @@ export function HomePage() {
           note={pastDue.length ? 'unpaid, including past due' : `due in the next ${BILLS_AHEAD_DAYS} days`}
         >
           {bills.length ? (
-            <ul className="dpills">
+            <ul className="dchecks">
               {bills.slice(0, 4).map((b) => (
-                <li key={b.id}>
-                  <button className={b.date <= addDays(today, 1) ? 'soon' : ''} onClick={open(b.id)}>
+                <li key={b.id} className={b.date <= addDays(today, 1) ? 'soon' : ''}>
+                  <input type="checkbox" checked={b.done} onChange={(e) => setDone(b.id, e.target.checked)} aria-label={`Paid: ${b.title}, ${money(b.amount ?? 0)}`} />
+                  <button onClick={open(b.id)}>
                     <b>{b.title} · {money(b.amount ?? 0)}</b>
                     <span>{billWhen(b)}</span>
                   </button>
@@ -310,8 +317,10 @@ export function HomePage() {
           )}
         </Row>
 
+
         <Row
-          name="Today"
+          name={dayName}
+          id="today"
           href="#events"
           icon={<><rect x="3" y="5" width="18" height="16" rx="2" /><path d="M3 10h18M8 3v4M16 3v4" /></>}
           level={todayLevel}
@@ -321,18 +330,20 @@ export function HomePage() {
           note={todayNote}
         >
           {todays.length ? (
-            <ul className="dpills">
+            <ul className="dchecks">
               {todays.slice(0, 6).map((i) => {
                 const lateNow = isLate(i);
+                const meta = [lateNow && 'Late', i.who, i.type === 'event' ? i.where : i.type].filter(Boolean).join(' · ');
                 return (
-                  <li key={i.id}>
-                    <button
-                      className={i.done ? 'done' : lateNow ? 'late' : isPast(i) ? 'past' : ''}
-                      style={{ '--k': itemColor(i) } as CSSProperties}
-                      onClick={open(i.id)}
-                    >
+                  <li key={i.id} className={i.done ? 'done' : lateNow ? 'late' : isPast(i) ? 'past' : ''} style={{ '--k': itemColor(i) } as CSSProperties}>
+                    {isCheckable(i) ? (
+                      <input type="checkbox" checked={i.done} onChange={(e) => setDone(i.id, e.target.checked)} aria-label={`Done: ${i.title}`} />
+                    ) : (
+                      <i aria-hidden="true" />
+                    )}
+                    <button onClick={open(i.id)}>
                       <b>{i.time ? `${i.time} · ` : ''}{i.title}</b>
-                      <span>{[lateNow && 'Late', i.done && 'Done', i.who, i.type === 'event' ? i.where : i.type].filter(Boolean).join(' · ')}</span>
+                      <span>{meta}</span>
                     </button>
                   </li>
                 );
@@ -340,7 +351,7 @@ export function HomePage() {
               {todays.length > 6 && <li className="dmore"><a href="#events">+{todays.length - 6} more</a></li>}
             </ul>
           ) : (
-            <p className="dmeta">Nothing is on the calendar today.</p>
+            <p className="dmeta">Nothing is on the calendar {isToday ? 'today' : 'this day'}.</p>
           )}
         </Row>
       </div>

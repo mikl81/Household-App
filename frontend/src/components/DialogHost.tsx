@@ -1,6 +1,7 @@
 import { DayDialog } from '../features/calendar/DayDialog';
 import { ItemDialog } from '../features/calendar/ItemDialog';
 import { ItemForm } from '../features/calendar/ItemForm';
+import { SettingsDialog } from '../features/settings/SettingsDialog';
 import { UploadDialog } from '../features/upload/UploadDialog';
 import { useHousehold } from '../state/household';
 import { useUi } from '../state/ui';
@@ -27,6 +28,9 @@ export function DialogHost() {
       break;
     case 'upload':
       body = <UploadDialog />;
+      break;
+    case 'settings':
+      body = <SettingsDialog />;
       break;
   }
   return (
