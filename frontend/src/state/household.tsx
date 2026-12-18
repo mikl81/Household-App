@@ -11,8 +11,16 @@ interface State {
   items: Item[];
   transactions: Transaction[];
   budgets: Budgets;
+  /** Budget categories in the order the household lists them. */
+  categories: Category[];
+  /** The people in the household, in the order they were added. */
+  members: string[];
   nextId: number;
 }
+
+/** Case-insensitive match, so "ava" and "Ava " are the same person or category. */
+const same = (a: string, b: string) => a.trim().toLowerCase() === b.trim().toLowerCase();
+export const hasName = (list: string[], name: string) => list.some((x) => same(x, name));
 
 type Action =
   | { type: 'addItem'; item: Omit<Item, 'id'> }
@@ -20,7 +28,10 @@ type Action =
   | { type: 'deleteItem'; id: number }
   | { type: 'addTransactions'; transactions: Omit<Transaction, 'id'>[] }
   | { type: 'updateTransaction'; id: number; changes: Partial<Transaction> }
-  | { type: 'setBudget'; category: Category; cents: number };
+  | { type: 'setBudget'; category: Category; cents: number }
+  | { type: 'addCategory'; name: string; cents: number }
+  | { type: 'addMember'; name: string }
+  | { type: 'removeMember'; name: string };
 
 function reducer(s: State, a: Action): State {
   switch (a.type) {
@@ -49,6 +60,19 @@ function reducer(s: State, a: Action): State {
       };
     case 'setBudget':
       return { ...s, budgets: { ...s.budgets, [a.category]: a.cents } };
+    case 'addCategory': {
+      const name = a.name.trim();
+      if (!name || same(name, 'Income') || hasName(s.categories, name)) return s;
+      return { ...s, categories: [...s.categories, name], budgets: { ...s.budgets, [name]: a.cents } };
+    }
+    case 'addMember': {
+      const name = a.name.trim();
+      if (!name || hasName(s.members, name)) return s;
+      return { ...s, members: [...s.members, name] };
+    }
+    case 'removeMember':
+      // Their items keep the name, so past chores still read correctly.
+      return { ...s, members: s.members.filter((m) => m !== a.name) };
   }
 }
 
@@ -101,6 +125,9 @@ function useHouseholdStore() {
       addTransactions: (transactions: Omit<Transaction, 'id'>[]) => dispatch({ type: 'addTransactions', transactions }),
       updateTransaction: (id: number, changes: Partial<Transaction>) => dispatch({ type: 'updateTransaction', id, changes }),
       setBudget: (category: Category, cents: number) => dispatch({ type: 'setBudget', category, cents }),
+      addCategory: (name: string, cents: number) => dispatch({ type: 'addCategory', name, cents }),
+      addMember: (name: string) => dispatch({ type: 'addMember', name }),
+      removeMember: (name: string) => dispatch({ type: 'removeMember', name }),
     }),
     [],
   );

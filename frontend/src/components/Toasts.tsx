@@ -30,6 +30,17 @@ export function Toasts() {
                 <button onClick={() => act(t, 'snooze')}>Snooze 1 hr</button>
               </>
             )}
+            {t.undo && (
+              <button
+                className="pri"
+                onClick={() => {
+                  dismissToast(t.key);
+                  t.undo?.();
+                }}
+              >
+                Undo
+              </button>
+            )}
             {t.itemId && t.type !== 'chore' && (
               <button className="pri" onClick={() => act(t, 'open')}>View</button>
             )}

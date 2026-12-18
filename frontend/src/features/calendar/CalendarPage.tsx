@@ -1,46 +1,44 @@
-import { useRef, type MouseEvent } from 'react';
-import { HEAT_RAMP, heatStep, itemColor, TYPES } from '../../data/constants';
-import { itemsOn, sums, txOn } from '../../data/selectors';
+import type { MouseEvent } from 'react';
+import { HEAT_RAMP, heatStep, TYPE_ORDER, TYPES } from '../../data/constants';
+import { initials, itemsOn, sums, txOn } from '../../data/selectors';
+import type { Item } from '../../data/types';
+import { TypeIcon } from '../../components/TypeIcon';
 import { dayKey, fmtDay, monthKey, MONTHS, parseDay, WEEKDAYS_SHORT, type DayKey } from '../../lib/dates';
 import { money } from '../../lib/money';
 import { useHousehold } from '../../state/household';
 import { useUi } from '../../state/ui';
 
-const DOUBLE_CLICK_MS = 240;
+/** Below this width chips are icons only, so a tap anywhere in a day opens the day. */
+const COMPACT = '(max-width: 700px)';
+/** Spending shades sit behind the plans, so they stay light enough for text and chips on top. */
+const shadeOf = (step: number) => `color-mix(in srgb, var(--c1) ${6 + step * 7}%, var(--panel))`;
+
+const listOf = (xs: string[]) => (xs.length < 2 ? xs.join('') : `${xs.slice(0, -1).join(', ')} and ${xs[xs.length - 1]}`);
+
+function chipLabel(i: Item) {
+  const who = i.type === 'bill' ? '' : i.who;
+  return [i.title, TYPES[i.type].name, i.time, who, i.done ? (i.type === 'bill' ? 'paid' : 'done') : ''].filter(Boolean).join(', ');
+}
 
 export function CalendarPage() {
-  const { items, transactions } = useHousehold();
-  const { month, day, today, calendarMode, setCalendarMode, setDialog } = useUi();
-  const heat = calendarMode === 'spending';
+  const { items, transactions, members } = useHousehold();
+  const { month, day, today, setDay, shadeSpending: shade, setShadeSpending, setDialog } = useUi();
   const y = month.getFullYear();
   const m = month.getMonth();
   const mk = monthKey(month);
 
-
   const first = new Date(y, m, 1).getDay();
   const cells = Math.ceil((first + new Date(y, m + 1, 0).getDate()) / 7) * 7;
   const days = Array.from({ length: cells }, (_, c) => dayKey(y, m, c - first + 1));
-  const max = Math.max(1, ...days.map((k) => sums(txOn(transactions, k)).spent));
+  const max = Math.max(1, ...days.filter((k) => k.startsWith(mk) && k <= today).map((k) => sums(txOn(transactions, k)).spent));
 
-  // One click opens what was clicked; a double click anywhere in a day opens the whole day.
-  // The single-click action waits briefly so a double click can cancel it.
-  const timer = useRef<number | undefined>(undefined);
+  // One tap, no waiting: "+" adds, a chip opens its item, anything else in the day opens the day.
+  // On phones the chips are small icons, so the whole day is the target.
   const onDayClick = (e: MouseEvent, k: DayKey) => {
-    window.clearTimeout(timer.current);
-    if (e.detail > 1) return;
     const target = (e.target as HTMLElement).closest<HTMLElement>('button');
     if (target?.dataset.add) return setDialog({ kind: 'form', date: k });
-    const act = () => {
-      if (heat || target?.dataset.day) setDialog({ kind: 'day', date: k });
-      else if (target?.dataset.item) setDialog({ kind: 'item', id: Number(target.dataset.item) });
-      else setDialog({ kind: 'form', date: k });
-    };
-    if (e.detail === 0) act(); // keyboard activation
-    else timer.current = window.setTimeout(act, DOUBLE_CLICK_MS);
-  };
-  const onDayDoubleClick = (k: DayKey) => {
-    window.clearTimeout(timer.current);
-    window.getSelection()?.removeAllRanges();
+    if (target?.dataset.item && !window.matchMedia(COMPACT).matches) return setDialog({ kind: 'item', id: Number(target.dataset.item) });
+    setDay(k === today ? null : k);
     setDialog({ kind: 'day', date: k });
   };
 
@@ -48,22 +46,32 @@ export function CalendarPage() {
     <section>
       <h2 className="sr-only">{MONTHS[m]} {y}</h2>
       <div className="bar2">
-        <div className="seg" role="group" aria-label="Calendar view">
-          <button aria-pressed={!heat} onClick={() => setCalendarMode('events')}>Events</button>
-          <button aria-pressed={heat} onClick={() => setCalendarMode('spending')}>Spending heat map</button>
+        <div className="bar2l">
+          <button className="pri" onClick={() => setDialog({ kind: 'form', date: day })}>
+            <Plus /> Add
+          </button>
+          <button onClick={() => setDialog({ kind: 'form', type: 'bill', date: day })}>
+            <TypeIcon type="bill" size={18} /> Add a bill
+          </button>
         </div>
-        <div className="legend">
-          {heat ? (
-            <HeatScale max={max} />
-          ) : (
-            Object.values(TYPES).map((t) => (
-              <span key={t.name} style={{ ['--k' as string]: t.color }}>{t.name}</span>
-            ))
-          )}
-        </div>
+        <label className="switch">
+          <input type="checkbox" role="switch" checked={shade} onChange={(e) => setShadeSpending(e.target.checked)} />
+          <span aria-hidden="true" />
+          Shade days by spending
+        </label>
       </div>
 
-      <div className="grid">
+      <div className="legend">
+        {TYPE_ORDER.map((t) => (
+          <span key={t} style={{ ['--k' as string]: TYPES[t].color }}>
+            <TypeIcon type={t} size={16} />
+            {TYPES[t].name}
+          </span>
+        ))}
+        {shade && <ShadeScale max={max} />}
+      </div>
+
+      <div className={`grid${shade ? ' shaded' : ''}`}>
         {WEEKDAYS_SHORT.map((d) => (
           <div key={d} className="dow">{d}</div>
         ))}
@@ -71,49 +79,36 @@ export function CalendarPage() {
           const d = parseDay(k).getDate();
           const out = !k.startsWith(mk);
           const s = sums(txOn(transactions, k));
-          if (heat) {
-            const future = k > today;
-            const st = heatStep(s.spent, max);
-            const tone = future ? '' : st >= 3 ? 'dk' : st >= 0 ? 'lt' : '';
-            return (
-              <div
-                key={k}
-                className={`day hm ${tone} ${k === today ? 'today' : ''} ${k === day && k !== today ? 'sel' : ''}`}
-                style={{ background: future ? 'var(--panel)' : st < 0 ? 'var(--soft)' : HEAT_RAMP[st], opacity: out ? 0.5 : 1 }}
-                onClick={() => setDialog({ kind: 'day', date: k })}
-              >
-                <button className="dnum" aria-label={fmtDay(k)}>{d}</button>
-                <span className="hv">
-                  {future ? (
-                    <small>Not yet</small>
-                  ) : (
-                    <>
-                      <span className="big">{money(s.spent)}</span>
-                      {s.income > 0 && <small>+{money(s.income)} in</small>}
-                    </>
-                  )}
-                </span>
-              </div>
-            );
-          }
+          const step = shade && !out && k <= today ? heatStep(s.spent, max) : -2;
           const its = itemsOn(items, k);
+          const moneyLabel = [s.income ? `${money(s.income)} in` : '', s.spent ? `${money(s.spent)} spent` : ''].filter(Boolean).join(', ');
           return (
             <div
               key={k}
-              className={`day ${out ? 'out' : ''} ${k === today ? 'today' : ''} ${k === day && k !== today ? 'sel' : ''}`}
+              className={`day${out ? ' out' : ''}${k === today ? ' today' : ''}${k === day && k !== today ? ' sel' : ''}`}
+              style={step >= -1 ? { background: shadeOf(step + 1) } : undefined}
               onClick={(e) => onDayClick(e, k)}
-              onDoubleClick={() => onDayDoubleClick(k)}
             >
-              <button className="dnum" data-day="1" aria-label={`${fmtDay(k)}, open day`}>{d}</button>
-              <button className="add" data-add="1" aria-label={`Add to ${fmtDay(k)}`}>+</button>
+              <button className="dnum" data-day="1" aria-label={`${fmtDay(k)}${k === today ? ', today' : ''}: open day`}>{d}</button>
+              <button className="add" data-add="1" aria-label={`Add to ${fmtDay(k)}`}>
+                <Plus />
+              </button>
               {its.slice(0, 3).map((i) => (
-                <button key={i.id} className={`chip${i.done ? ' done' : ''}`} style={{ ['--k' as string]: itemColor(i) }} data-item={i.id} title={i.title}>
-                  {i.title}
+                <button
+                  key={i.id}
+                  className={`chip${i.done ? ' done' : ''}${i.color ? ' tinted' : ''}`}
+                  style={{ ['--k' as string]: TYPES[i.type].color, ['--tint' as string]: i.color ?? 'transparent' }}
+                  data-item={i.id}
+                  aria-label={chipLabel(i)}
+                >
+                  <TypeIcon type={i.type} size={15} />
+                  <span className="ct">{i.title}</span>
+                  {i.type !== 'bill' && initials(i.who) && <b className="cwho" aria-hidden="true">{initials(i.who)}</b>}
                 </button>
               ))}
               {its.length > 3 && <button className="more" data-day="1">+{its.length - 3} more</button>}
               {(s.income > 0 || s.spent > 0) && (
-                <button className="money" data-day="1" aria-label={`Money for ${fmtDay(k)}`}>
+                <button className="money" data-day="1" aria-label={`${fmtDay(k)}: ${moneyLabel}`}>
                   <span className="inc">{s.income ? `+${money(s.income)}` : ''}</span>
                   <span>{s.spent ? `−${money(s.spent)}` : ''}</span>
                 </button>
@@ -123,11 +118,32 @@ export function CalendarPage() {
         })}
       </div>
       <p className="note">
-        {heat
-          ? 'Each day is shaded by how much was spent. Click a day to see its transactions and items.'
-          : 'Click an item to open it, double-click a day to see the whole day, and click an empty part of a day to add something. Sample data for a household of Michael, Jordan and Ava.'}
+        Tap a day to see everything on it, tap an item to open it, or use + to add to that day.
+        {shade && ' Darker days had more spending; days still to come are left plain.'}
+        {members.length > 0 && ` Sample data for a household of ${listOf(members)}.`}
       </p>
     </section>
+  );
+}
+
+function Plus() {
+  return (
+    <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.4" strokeLinecap="round" aria-hidden="true">
+      <path d="M12 5v14M5 12h14" />
+    </svg>
+  );
+}
+
+/** The spending shades, labelled with real amounts at both ends. */
+function ShadeScale({ max }: { max: number }) {
+  return (
+    <span className="scale" aria-label={`Shading runs from $0 to ${money(max)} spent in a day`}>
+      $0
+      {Array.from({ length: 8 }, (_, n) => (
+        <i key={n} style={{ background: shadeOf(n) }} />
+      ))}
+      {money(max)}
+    </span>
   );
 }
 

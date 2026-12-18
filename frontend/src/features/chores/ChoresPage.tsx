@@ -1,5 +1,5 @@
-import { itemColor, PEOPLE } from '../../data/constants';
-import { byDateTime } from '../../data/selectors';
+import { itemColor } from '../../data/constants';
+import { byDateTime, householdPeople, isFor } from '../../data/selectors';
 import type { Item } from '../../data/types';
 import { addDays, parseDay, range, relDay, shortDay, subDay, TODAY } from '../../lib/dates';
 import { useHousehold } from '../../state/household';
@@ -34,7 +34,7 @@ function Row({ i }: { i: Item }) {
 }
 
 export function ChoresPage() {
-  const { items } = useHousehold();
+  const { items, members } = useHousehold();
   const { setDialog, day, today } = useUi();
   const isToday = day === today;
 
@@ -47,6 +47,7 @@ export function ChoresPage() {
   const doneCount = week.length - left.length;
   const missed = chores.filter((i) => !i.done && i.date < today && i.date >= addDays(today, -14)).sort(byDateTime);
   const next = chores.filter((i) => !i.done && i.date >= day).sort(byDateTime)[0];
+  const people = householdPeople(members, week);
 
   return (
     <section>
@@ -64,8 +65,9 @@ export function ChoresPage() {
         </div>
         <div className="side">
           <h3>This week by person</h3>
-          {PEOPLE.map((p) => {
-            const mine = week.filter((i) => i.who === p);
+          {!people.length && <p className="note" style={{ margin: 0 }}>Add the people in your household in Settings to see chores by person.</p>}
+          {people.map((p) => {
+            const mine = week.filter((i) => isFor(i, p));
             const d = mine.filter((i) => i.done).length;
             return (
               <div key={p} className="who">

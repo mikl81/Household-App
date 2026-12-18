@@ -1,7 +1,7 @@
 import type { CSSProperties, ReactNode } from 'react';
 import { isCheckable, itemColor } from '../../data/constants';
-import { byDateTime } from '../../data/selectors';
-import { CATEGORIES, type Category, type Item } from '../../data/types';
+import { byDateTime, householdPeople, isFor } from '../../data/selectors';
+import type { Item } from '../../data/types';
 import { addDays, hm, monthKey, parseDay, relDay, shortDay, to24, toDayKey } from '../../lib/dates';
 import { money } from '../../lib/money';
 import { STALE_MS, useHousehold } from '../../state/household';
@@ -82,7 +82,7 @@ function Freshness({ now }: { now: Date }) {
 }
 
 export function HomePage() {
-  const { items, transactions, budgets, sync } = useHousehold();
+  const { items, transactions, budgets, categories, members, sync } = useHousehold();
   const { setDialog, now: realNow, day, isToday } = useUi();
   const setDone = useSetDone();
   // The dashboard describes the day picked in the header (today by default; the clock
@@ -99,15 +99,16 @@ export function HomePage() {
   const mk = monthKey(now);
   const daysInMonth = new Date(now.getFullYear(), now.getMonth() + 1, 0).getDate();
   const monthPct = now.getDate() / daysInMonth;
-  const spentBy = Object.fromEntries(CATEGORIES.map((c) => [c, 0])) as Record<Category, number>;
-  for (const t of transactions) if (t.date.startsWith(mk) && t.amount < 0 && t.category !== 'Income') spentBy[t.category] -= t.amount;
-  const budget = CATEGORIES.reduce((a, c) => a + budgets[c], 0);
-  const spent = CATEGORIES.reduce((a, c) => a + spentBy[c], 0);
+  const spentBy: Record<string, number> = Object.fromEntries(categories.map((c) => [c, 0]));
+  for (const t of transactions) if (t.date.startsWith(mk) && t.amount < 0 && t.category in spentBy) spentBy[t.category] -= t.amount;
+  const budgetOf = (c: string) => budgets[c] ?? 0;
+  const budget = categories.reduce((a, c) => a + budgetOf(c), 0);
+  const spent = categories.reduce((a, c) => a + spentBy[c], 0);
   const hasBudget = budget > 0;
   const left = budget - spent;
   const spentPct = hasBudget ? spent / budget : 0;
-  const hot = CATEGORIES.filter((c) => budgets[c] > 0 && spentBy[c] / budgets[c] > monthPct + 0.1).sort(
-    (a, b) => spentBy[b] / budgets[b] - spentBy[a] / budgets[a],
+  const hot = categories.filter((c) => budgetOf(c) > 0 && spentBy[c] / budgetOf(c) > monthPct + 0.1).sort(
+    (a, b) => spentBy[b] / budgetOf(b) - spentBy[a] / budgetOf(a),
   );
   const moneyLevel: Level = !hasBudget ? 'ok' : left < 0 ? 'bad' : spentPct > monthPct + 0.05 ? 'warn' : 'ok';
   const moneyVerdict = !hasBudget ? 'No budget set' : { ok: 'On pace', warn: 'A bit fast', bad: 'Over budget' }[moneyLevel];
@@ -151,8 +152,8 @@ export function HomePage() {
       : choresDone === week.length
         ? 'All done'
         : 'On track';
-  // Everyone who has ever been given a chore, so the list follows the household rather than a fixed roster.
-  const people = [...new Set(chores.map((i) => i.who.trim()).filter(Boolean))].sort((a, b) => a.localeCompare(b));
+  // The household's members (from Settings), plus anyone else with a chore due now, in a stable order.
+  const people = householdPeople(members, [...week, ...overdue]);
 
   // Today: everything on the calendar except bills. Only tasks, errands and chores can be "left";
   // an event simply happens. A timed one whose time has passed without being ticked is late.
@@ -289,9 +290,9 @@ export function HomePage() {
           {people.length ? (
             <ul className="dpeople">
               {people.map((p, n) => {
-                const mine = week.filter((i) => i.who.trim() === p);
+                const mine = week.filter((i) => isFor(i, p));
                 const d = mine.filter((i) => i.done).length;
-                const behind = overdue.filter((i) => i.who.trim() === p).length;
+                const behind = overdue.filter((i) => isFor(i, p)).length;
                 return (
                   <li key={p} style={{ '--k': PERSON_COLORS[n % PERSON_COLORS.length] } as CSSProperties}>
                     <b>

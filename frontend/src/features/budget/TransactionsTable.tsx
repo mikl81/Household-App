@@ -1,4 +1,4 @@
-import { CATEGORIES, type TxCategory } from '../../data/types';
+import { INCOME, type TxCategory } from '../../data/types';
 import { monthKey, TODAY } from '../../lib/dates';
 import { parseCents } from '../../lib/money';
 import { useHousehold } from '../../state/household';
@@ -6,14 +6,14 @@ import { useUi } from '../../state/ui';
 
 /** Every cell is editable; text and number cells commit when they lose focus or on Enter. */
 export function TransactionsTable() {
-  const { transactions, updateTransaction, addTransactions } = useHousehold();
+  const { transactions, categories, updateTransaction, addTransactions } = useHousehold();
   const { month } = useUi();
   const mk = monthKey(month);
   const rows = transactions.filter((t) => t.date.startsWith(mk)).sort((a, b) => a.date.localeCompare(b.date) || a.id - b.id);
   const commitOnEnter = (e: React.KeyboardEvent<HTMLInputElement>) => e.key === 'Enter' && e.currentTarget.blur();
 
   const addRow = () => {
-    addTransactions([{ date: TODAY.startsWith(mk) ? TODAY : `${mk}-01`, description: 'New expense', category: 'Groceries', amount: -1000 }]);
+    addTransactions([{ date: TODAY.startsWith(mk) ? TODAY : `${mk}-01`, description: 'New expense', category: categories.includes('Groceries') ? 'Groceries' : (categories[0] ?? INCOME), amount: -1000 }]);
     requestAnimationFrame(() => {
       const inputs = document.querySelectorAll<HTMLInputElement>('input[data-desc]');
       const last = [...inputs].find((i) => i.value === 'New expense');
@@ -55,7 +55,7 @@ export function TransactionsTable() {
                 </td>
                 <td>
                   <select value={t.category} style={{ minWidth: '8em' }} aria-label="Category" onChange={(e) => updateTransaction(t.id, { category: e.target.value as TxCategory })}>
-                    {['Income', ...CATEGORIES].map((c) => (
+                    {[INCOME, ...categories].map((c) => (
                       <option key={c}>{c}</option>
                     ))}
                   </select>

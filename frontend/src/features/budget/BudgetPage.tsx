@@ -1,6 +1,5 @@
 import { categoryColor } from '../../data/constants';
 import { byDateTime, sums } from '../../data/selectors';
-import { CATEGORIES, type Category } from '../../data/types';
 import { fmtDay, monthKey, MONTHS } from '../../lib/dates';
 import { money, money2 } from '../../lib/money';
 import { useHousehold } from '../../state/household';
@@ -11,18 +10,18 @@ import { SpendingPie } from './SpendingPie';
 import { TransactionsTable } from './TransactionsTable';
 
 export function BudgetPage() {
-  const { items, transactions, budgets } = useHousehold();
+  const { items, transactions, budgets, categories } = useHousehold();
   const { month, today, setDialog } = useUi();
   const mk = monthKey(month);
   const monthTx = transactions.filter((t) => t.date.startsWith(mk));
-  const spent = Object.fromEntries(CATEGORIES.map((c) => [c, 0])) as Record<Category, number>;
-  for (const t of monthTx) if (t.amount < 0 && t.category !== 'Income') spent[t.category] -= t.amount;
+  const spent: Record<string, number> = Object.fromEntries(categories.map((c) => [c, 0]));
+  for (const t of monthTx) if (t.amount < 0 && t.category in spent) spent[t.category] -= t.amount;
 
-  const totalBudget = CATEGORIES.reduce((a, c) => a + budgets[c], 0);
-  const totalSpent = CATEGORIES.reduce((a, c) => a + spent[c], 0);
-  const top = [...CATEGORIES].sort((a, b) => spent[b] - spent[a])[0];
+  const totalBudget = categories.reduce((a, c) => a + (budgets[c] ?? 0), 0);
+  const totalSpent = categories.reduce((a, c) => a + spent[c], 0);
+  const top = [...categories].sort((a, b) => spent[b] - spent[a])[0];
   const left = totalBudget - totalSpent;
-  const upcomingBills = items.filter((i) => i.type === 'bill' && i.date > today).sort(byDateTime).slice(0, 6);
+  const upcomingBills = items.filter((i) => i.type === 'bill' && !i.done && i.date >= today).sort(byDateTime).slice(0, 6);
 
   return (
     <section>
@@ -47,7 +46,7 @@ export function BudgetPage() {
         <div>
           <div className="card">
             <h3>Monthly budget</h3>
-            <p className="sub">Edit any budgeted amount; spent and remaining update like a spreadsheet.</p>
+            <p className="sub">Edit any budgeted amount; spent and remaining update like a spreadsheet. Add a category for anything the list doesn't cover.</p>
             <BudgetTable spent={spent} />
           </div>
           <div className="card">
@@ -67,18 +66,26 @@ export function BudgetPage() {
           </div>
           <div className="card">
             <h3>Upcoming bills</h3>
-            <ul className="plist">
-              {upcomingBills.map((b) => (
-                <li key={b.id}>
-                  <i style={{ background: categoryColor(b.category ?? '') }} />
-                  <span>
-                    {b.title}
-                    <small>{fmtDay(b.date)}</small>
-                  </span>
-                  <b>{money2(b.amount ?? 0)}</b>
-                </li>
-              ))}
-            </ul>
+            <p className="sub">Unpaid bills from today on. Tap one to mark it paid.</p>
+            {upcomingBills.length ? (
+              <ul className="plist">
+                {upcomingBills.map((b) => (
+                  <li key={b.id}>
+                    <i style={{ background: categoryColor(b.category ?? '', categories) }} />
+                    <button className="plink" onClick={() => setDialog({ kind: 'item', id: b.id })}>
+                      {b.title}
+                      <small>{fmtDay(b.date)}{b.category ? ` · ${b.category}` : ''}</small>
+                    </button>
+                    <b>{money2(b.amount ?? 0)}</b>
+                  </li>
+                ))}
+              </ul>
+            ) : (
+              <p className="note" style={{ margin: 0 }}>No unpaid bills coming up.</p>
+            )}
+            <div className="row">
+              <button onClick={() => setDialog({ kind: 'form', type: 'bill', date: today })}>Add a bill</button>
+            </div>
           </div>
         </div>
       </div>

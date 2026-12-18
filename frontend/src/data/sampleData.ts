@@ -1,7 +1,6 @@
 import { dayKey, TODAY } from '../lib/dates';
-import { money2 } from '../lib/money';
-import { PEOPLE } from './constants';
-import type { Budgets, Category, Item, ItemType, Transaction } from './types';
+import { SAMPLE_MEMBERS as PEOPLE } from './constants';
+import { DEFAULT_CATEGORIES, type Budgets, type Category, type Item, type ItemType, type Transaction } from './types';
 
 /** Seeded random numbers so the sample household looks the same on every load. */
 function seeded(seed: number) {
@@ -69,7 +68,7 @@ export function createSampleData() {
     [1, 15].forEach((d) => tx(d, 'Paycheck · Michael', 'Income', 245000));
     [10, 25].forEach((d) => tx(d, 'Paycheck · Jordan', 'Income', 172000));
     for (const [d, title, category, amount, note] of BILLS) {
-      item(d, 'bill', title, '', category, '', `${money2(amount)} · ${note}`, { amount, category });
+      item(d, 'bill', title, '', category, '', note, { amount, category });
       tx(d, title, category, -amount);
     }
     for (const o of ONE_OFFS) item(...o);
@@ -92,5 +91,5 @@ export function createSampleData() {
       if (rnd() < 0.08) tx(d, pick(['Movie tickets', 'Bookstore', 'Mini golf', 'Concert']), 'Fun', -ri(1500, 6500));
     }
   }
-  return { items, transactions, budgets: { ...SAMPLE_BUDGETS }, nextId: id };
+  return { items, transactions, budgets: { ...SAMPLE_BUDGETS }, categories: [...DEFAULT_CATEGORIES], members: [...PEOPLE], nextId: id };
 }

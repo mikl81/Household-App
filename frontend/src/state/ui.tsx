@@ -1,13 +1,13 @@
 import { createContext, useCallback, useContext, useMemo, useRef, useState, type ReactNode } from 'react';
 import { addDays, firstOfMonth, parseDay, toDayKey, type DayKey } from '../lib/dates';
 import { useNow } from '../lib/useNow';
-import type { EditableType, ItemType } from '../data/types';
+import type { ItemType } from '../data/types';
 
 /** Which pop-up is open. Only one at a time, like the prototype. */
 export type Dialog =
   | { kind: 'item'; id: number }
   | { kind: 'day'; date: DayKey }
-  | { kind: 'form'; id?: number; date?: DayKey; type?: EditableType }
+  | { kind: 'form'; id?: number; date?: DayKey; type?: ItemType }
   | { kind: 'upload' }
   | { kind: 'settings' }
   | null;
@@ -20,6 +20,8 @@ export interface Toast {
   body: string;
   /** An item the toast acts on (Done, Snooze, View). */
   itemId?: number;
+  /** Puts back what the toast reports, such as a deleted item. */
+  undo?: () => void;
 }
 
 function useUiState() {
@@ -34,7 +36,10 @@ function useUiState() {
   const setDay = useCallback((k: DayKey | null) => setPicked(k), []);
   const goToday = useCallback(() => setPicked(null), []);
   const shiftDay = useCallback((n: number) => setPicked((p) => addDays(p ?? toDayKey(new Date()), n)), []);
-  const [calendarMode, setCalendarMode] = useState<'events' | 'spending'>('events');
+  // The calendar can shade each past day by what was spent, behind its plans.
+  const [shadeSpending, setShadeSpending] = useState(false);
+  // An open form with unsaved typing registers here, so a stray tap outside it can't throw the typing away.
+  const formDirty = useRef(false);
   const [panelOpen, setPanelOpen] = useState(false);
   const [toasts, setToasts] = useState<Toast[]>([]);
   const nextKey = useRef(1);
@@ -44,7 +49,7 @@ function useUiState() {
     (t: Omit<Toast, 'key'>) => {
       const key = nextKey.current++;
       setToasts((list) => [...list, { ...t, key }]);
-      if (!t.itemId) setTimeout(() => dismissToast(key), 4000);
+      if (!t.itemId) setTimeout(() => dismissToast(key), t.undo ? 9000 : 4000);
     },
     [dismissToast],
   );
@@ -60,8 +65,8 @@ function useUiState() {
   );
 
   return useMemo(
-    () => ({ dialog, setDialog, now, today, day, isToday: day === today, setDay, goToday, shiftDay, month, shiftMonth, calendarMode, setCalendarMode, panelOpen, setPanelOpen, toasts, toast, dismissToast }),
-    [dialog, now, today, day, setDay, goToday, shiftDay, month, shiftMonth, calendarMode, panelOpen, toasts, toast, dismissToast],
+    () => ({ dialog, setDialog, now, today, day, isToday: day === today, setDay, goToday, shiftDay, month, shiftMonth, shadeSpending, setShadeSpending, formDirty, panelOpen, setPanelOpen, toasts, toast, dismissToast }),
+    [dialog, now, today, day, setDay, goToday, shiftDay, month, shiftMonth, shadeSpending, panelOpen, toasts, toast, dismissToast],
   );
 }
 

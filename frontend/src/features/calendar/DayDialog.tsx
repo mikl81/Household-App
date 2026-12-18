@@ -1,4 +1,5 @@
-import { isCheckable, itemColor, TYPES } from '../../data/constants';
+import { TypeIcon } from '../../components/TypeIcon';
+import { isCheckable, TYPES } from '../../data/constants';
 import { itemsOn, sums, txOn } from '../../data/selectors';
 import { fmtDay, relDay, type DayKey } from '../../lib/dates';
 import { money2 } from '../../lib/money';
@@ -18,23 +19,31 @@ export function DayDialog({ date }: { date: DayKey }) {
   return (
     <>
       <span className="tag" style={{ ['--k' as string]: 'var(--ink)' }}>{relDay(date)}</span>
-      <h2>{fmtDay(date)}</h2>
+      <h2 tabIndex={-1} data-autofocus>{fmtDay(date)}</h2>
       {its.length ? (
         <ul className="mitems">
           {its.map((i) => (
             <li key={i.id} className={i.done ? 'done' : ''}>
-              {isCheckable(i) ? (
-                <input type="checkbox" checked={i.done} onChange={(e) => setDone(i.id, e.target.checked)} aria-label={`Done: ${i.title}`} />
+              {isCheckable(i) || i.type === 'bill' ? (
+                <label className="mcheck">
+                  <input
+                    type="checkbox"
+                    checked={i.done}
+                    onChange={(e) => setDone(i.id, e.target.checked)}
+                    aria-label={`${i.type === 'bill' ? 'Paid' : 'Done'}: ${i.title}`}
+                  />
+                </label>
               ) : (
-                <span style={{ width: 22, flex: 'none' }} />
+                <span className="mcheck" />
               )}
-              <button onClick={() => setDialog({ kind: 'item', id: i.id })}>
-                <i style={{ background: itemColor(i) }} />
-                <span>{i.title}</span>
-                <small>
-                  {TYPES[i.type].name}
-                  {i.time && ` · ${i.time}`}
-                </small>
+              <button onClick={() => setDialog({ kind: 'item', id: i.id })} style={{ ['--k' as string]: TYPES[i.type].color }}>
+                <TypeIcon type={i.type} size={18} />
+                <span>
+                  {i.title}
+                  <small>
+                    {[TYPES[i.type].name, i.time, i.type === 'bill' ? (i.amount != null ? money2(i.amount) : '') : i.who].filter(Boolean).join(' · ')}
+                  </small>
+                </span>
               </button>
             </li>
           ))}

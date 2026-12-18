@@ -1,7 +1,6 @@
 import type { DayKey } from '../lib/dates';
 
 export type ItemType = 'event' | 'task' | 'errand' | 'chore' | 'bill';
-export type EditableType = Exclude<ItemType, 'bill'>;
 
 export interface Item {
   id: number;
@@ -21,9 +20,12 @@ export interface Item {
   category?: Category;
 }
 
-export const CATEGORIES = ['Housing', 'Groceries', 'Dining', 'Transport', 'Utilities', 'Kids', 'Fun'] as const;
-export type Category = (typeof CATEGORIES)[number];
-export type TxCategory = Category | 'Income';
+/** Budget categories are the household's own list; these are the ones a new household starts with. */
+export const DEFAULT_CATEGORIES = ['Housing', 'Groceries', 'Dining', 'Transport', 'Utilities', 'Kids', 'Fun'];
+export type Category = string;
+/** A transaction's category: a budget category, or 'Income'. */
+export type TxCategory = string;
+export const INCOME = 'Income';
 
 export interface Transaction {
   id: number;
@@ -36,3 +38,4 @@ export interface Transaction {
 }
 
 export type Budgets = Record<Category, number>;
+
