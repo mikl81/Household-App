@@ -1,75 +1,74 @@
 import { useState, type FormEvent } from 'react';
+import { MoneyCell } from '../../components/MoneyCell';
 import { categoryColor } from '../../data/constants';
+import { budgetsIn } from '../../data/selectors';
 import type { Category } from '../../data/types';
+import { monthKey, MONTHS } from '../../lib/dates';
 import { money2, parseCents } from '../../lib/money';
 import { hasName, useHousehold } from '../../state/household';
 import { useUi } from '../../state/ui';
 
-/** Spreadsheet-style budget: edit a budgeted cell and the row and totals recalculate. */
+/** Spreadsheet-style budget: edit an amount and the row and totals recalculate. Tap a name to rename or remove it. */
 export function BudgetTable({ spent }: { spent: Record<Category, number> }) {
-  const { budgets, categories, setBudget } = useHousehold();
+  const { budgets: plan, categories, setBudget, putBudget } = useHousehold();
+  const { month, setDialog, toast } = useUi();
+  const mk = monthKey(month);
+  const name = MONTHS[month.getMonth()];
+  const budgets = budgetsIn(plan, mk);
   const budgetOf = (c: Category) => budgets[c] ?? 0;
   const totalBudget = categories.reduce((a, c) => a + budgetOf(c), 0);
   const totalSpent = categories.reduce((a, c) => a + (spent[c] ?? 0), 0);
 
+  const change = (c: Category, cents: number) => {
+    const before = plan[c] ?? {};
+    setBudget(c, cents, mk);
+    toast({ type: 'bill', label: 'Budget', title: `${c}: ${money2(cents)} a month`, body: `From ${name} on. Earlier months stay the same.`, undo: () => putBudget(c, before) });
+  };
+
   return (
     <>
-      <div className="scroll">
-        <table className="sheet">
-          <thead>
-            <tr>
-              <th />
-              <th>Category</th>
-              <th style={{ textAlign: 'right' }}>Budgeted</th>
-              <th style={{ textAlign: 'right' }}>Spent</th>
-              <th style={{ textAlign: 'right' }}>Remaining</th>
-            </tr>
-          </thead>
-          <tbody>
-            {categories.map((c, ix) => {
-              const b = budgetOf(c);
-              const s = spent[c] ?? 0;
-              const remaining = b - s;
-              const pct = Math.min(100, b ? (s / b) * 100 : s ? 100 : 0);
-              return (
-                <tr key={c}>
-                  <td className="rn">{ix + 1}</td>
-                  <td style={{ padding: '6px 8px' }}>
+      <table role="table" className="sheet budget">
+        <caption className="sr-only">Budget for {name}</caption>
+        <thead role="rowgroup">
+          <tr role="row">
+            <th role="columnheader" scope="col">Category</th>
+            <th role="columnheader" scope="col" className="n">Budget</th>
+            <th role="columnheader" scope="col" className="n">Spent</th>
+            <th role="columnheader" scope="col" className="n">Left</th>
+          </tr>
+        </thead>
+        <tbody role="rowgroup">
+          {categories.map((c) => {
+            const b = budgetOf(c);
+            const s = spent[c] ?? 0;
+            const left = b - s;
+            const pct = Math.max(0, Math.min(100, b ? (s / b) * 100 : s > 0 ? 100 : 0));
+            return (
+              <tr role="row" key={c}>
+                <th role="rowheader" scope="row">
+                  <button className="catname" onClick={() => setDialog({ kind: 'category', name: c })} aria-label={`${c}: rename or remove`}>
                     <span className="tag" style={{ ['--k' as string]: categoryColor(c, categories), color: 'var(--ink)' }}>{c}</span>
-                    <div className="bar"><i className={remaining < 0 ? 'over' : ''} style={{ width: `${pct}%` }} /></div>
-                  </td>
-                  <td>
-                    <input
-                      key={b}
-                      className="n"
-                      inputMode="decimal"
-                      defaultValue={(b / 100).toFixed(2)}
-                      aria-label={`${c} budget`}
-                      onBlur={(e) => {
-                        const v = parseCents(e.target.value);
-                        if (v !== null && v !== b) setBudget(c, v);
-                        else e.target.value = (b / 100).toFixed(2);
-                      }}
-                      onKeyDown={(e) => e.key === 'Enter' && e.currentTarget.blur()}
-                    />
-                  </td>
-                  <td className="n">{money2(s)}</td>
-                  <td className={`n${remaining < 0 ? ' over-t' : ''}`}>{money2(remaining)}</td>
-                </tr>
-              );
-            })}
-          </tbody>
-          <tfoot>
-            <tr>
-              <td className="rn">Σ</td>
-              <td style={{ padding: '6px 8px' }}>Total</td>
-              <td className="n">{money2(totalBudget)}</td>
-              <td className="n">{money2(totalSpent)}</td>
-              <td className="n">{money2(totalBudget - totalSpent)}</td>
-            </tr>
-          </tfoot>
-        </table>
-      </div>
+                    <span className="bar"><i className={left < 0 ? 'over' : ''} style={{ width: `${pct}%` }} /></span>
+                  </button>
+                </th>
+                <td role="cell"><MoneyCell cents={b} label={`${c} budget`} onCommit={(v) => change(c, v)} /></td>
+                <td role="cell" className="n">{money2(s)}</td>
+                <td role="cell" className={`n${left < 0 ? ' over-t' : ''}`}>
+                  {left < 0 ? <>{money2(-left)} <b>over</b></> : money2(left)}
+                </td>
+              </tr>
+            );
+          })}
+        </tbody>
+        <tfoot role="rowgroup">
+          <tr role="row">
+            <th role="rowheader" scope="row">Total</th>
+            <td role="cell" className="n">{money2(totalBudget)}</td>
+            <td role="cell" className="n">{money2(totalSpent)}</td>
+            <td role="cell" className="n">{money2(totalBudget - totalSpent)}</td>
+          </tr>
+        </tfoot>
+      </table>
       <AddCategory />
     </>
   );
@@ -78,7 +77,7 @@ export function BudgetTable({ spent }: { spent: Record<Category, number> }) {
 /** A new budget line: a name and how much a month goes to it. */
 function AddCategory() {
   const { categories, addCategory } = useHousehold();
-  const { toast } = useUi();
+  const { month, toast } = useUi();
   const [name, setName] = useState('');
   const [amount, setAmount] = useState('');
   const [error, setError] = useState('');
@@ -86,12 +85,11 @@ function AddCategory() {
   const submit = (e: FormEvent) => {
     e.preventDefault();
     const n = name.trim();
-    if (!n) return setError('Name the category first.');
-    if (n.toLowerCase() === 'income') return setError('Income is already tracked on its own. Pick another name.');
-    if (hasName(categories, n)) return setError(`There's already a ${n} category.`);
+    const bad = categoryNameError(n, categories);
+    if (bad) return setError(bad);
     const cents = amount.trim() ? parseCents(amount) : 0;
     if (cents === null || cents < 0) return setError('Enter the monthly budget as an amount, like 150 or 89.99.');
-    addCategory(n, cents);
+    addCategory(n, cents, monthKey(month));
     setName('');
     setAmount('');
     setError('');
@@ -112,4 +110,12 @@ function AddCategory() {
       <p className="err" role="alert">{error}</p>
     </form>
   );
+}
+
+/** Why a category can't have this name, or ''. `current` is the name it already has, when renaming. */
+export function categoryNameError(name: string, categories: Category[], current?: Category): string {
+  if (!name) return 'Name the category first.';
+  if (name.toLowerCase() === 'income') return 'Income is already tracked on its own. Pick another name.';
+  if (hasName(categories.filter((c) => c !== current), name)) return `There's already a ${name} category.`;
+  return '';
 }

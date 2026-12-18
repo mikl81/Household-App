@@ -26,7 +26,11 @@ export const categoryColor = (c: Category, categories: Category[]) => {
 /** The household the sample data is built for. */
 export const SAMPLE_MEMBERS = ['Michael', 'Jordan', 'Ava'];
 
-/** Sequential blue ramp for spending heat maps, light to dark. */
-export const HEAT_RAMP = ['#cce3fd', '#9dc8f7', '#6aabf1', '#338ced', '#2370cd', '#1757ac', '#0e3d7e'];
+/** Sequential blue ramp for spending heat maps. More spending always stands out more: darker on light, brighter on dark. */
+export const HEAT_RAMP = [
+  ['#cce3fd', '#14304f'], ['#9dc8f7', '#1b4474'], ['#6aabf1', '#22599b'], ['#338ced', '#2a6cba'], ['#2370cd', '#5599ec'], ['#1757ac', '#8cbcf6'], ['#0e3d7e', '#cbe2fd'],
+].map(([light, dark]) => `light-dark(${light}, ${dark})`);
+/** Text that stays readable on each step of HEAT_RAMP. */
+export const heatInk = (step: number) => (step <= 3 ? 'light-dark(#0b0b0b, #fff)' : 'light-dark(#fff, #0b0b0b)');
 /** -1 means no spending; 0..6 indexes HEAT_RAMP. */
 export const heatStep = (v: number, max: number) => (v <= 0 ? -1 : Math.min(6, Math.floor(Math.sqrt(v / max) * 7)));

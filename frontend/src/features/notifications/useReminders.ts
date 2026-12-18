@@ -12,7 +12,7 @@ export function useReminders({ autoChore = false } = {}) {
 
   const choreReminder = useCallback(() => {
     const c = latest.current.find((g) => g.type === 'chore')?.items[0];
-    if (c) toast({ type: 'chore', label: 'Chore reminder', itemId: c.id, title: c.title, body: `${c.who}'s turn · ${c.rel}${c.time ? ` at ${c.time}` : ''}` });
+    if (c) toast({ type: 'chore', label: 'Chore reminder', itemId: c.id, title: c.title, body: `${c.who ? `${c.who}'s turn` : 'Anyone can do it'} · ${c.rel}${c.time ? ` at ${c.time}` : ''}` });
   }, [toast]);
 
   const showSamples = useCallback(() => {

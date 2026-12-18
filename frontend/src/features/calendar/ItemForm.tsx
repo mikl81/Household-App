@@ -1,7 +1,9 @@
 import { useEffect, useMemo, useState, type FormEvent } from 'react';
+import { CHORE_PICTURES, ChoreIcon, guessPicture } from '../../components/ChoreIcon';
 import { TypeIcon } from '../../components/TypeIcon';
 import { TYPE_ORDER, TYPES } from '../../data/constants';
-import type { Item, ItemType } from '../../data/types';
+import { splitWho } from '../../data/selectors';
+import type { ChorePicture, Item, ItemType } from '../../data/types';
 import { addDays, dayKey, from24, monthKey, parseDay, shortDay, to24, type DayKey } from '../../lib/dates';
 import { money2, parseCents } from '../../lib/money';
 import { useHousehold } from '../../state/household';
@@ -41,8 +43,6 @@ function occurrences(start: DayKey, until: DayKey, repeat: Repeat): DayKey[] {
   return out;
 }
 
-const splitWho = (who: string) => who.split(/\s*,\s*/).map((w) => w.trim()).filter(Boolean);
-
 type Field = 'title' | 'date' | 'amount' | 'category' | 'until';
 
 /**
@@ -65,6 +65,7 @@ export function ItemForm({ item, date, type }: Props) {
       where: item?.where ?? '',
       notes: item?.notes ?? '',
       color: item?.color ?? null,
+      picture: item?.picture,
       amount: item?.amount != null ? (item.amount / 100).toFixed(2) : '',
       category: item?.category ?? '',
       repeat: 'none' as Repeat,
@@ -116,7 +117,7 @@ export function ItemForm({ item, date, type }: Props) {
       return;
     }
 
-    const base = { title, type: f.type, notes: f.notes.trim(), color: f.color };
+    const base = { title, type: f.type, notes: f.notes.trim(), color: f.color, picture: f.type === 'chore' ? f.picture : undefined };
     // A bill's Who is its category, so lists that show "who" read sensibly for bills too.
     const data = bill
       ? { ...base, time: '', who: f.category, where: '', amount: cents ?? 0, category: f.category }
@@ -214,7 +215,20 @@ export function ItemForm({ item, date, type }: Props) {
                 </button>
               ))}
               {!members.length && <span className="opt">Add the people in your household in Settings.</span>}
+              {f.type === 'chore' && members.length > 0 && !f.who.length && <span className="opt">No one picked: anyone can do it.</span>}
             </fieldset>
+            {f.type === 'chore' && (
+              <fieldset className="full picpick">
+                <legend>Picture</legend>
+                {(Object.keys(CHORE_PICTURES) as ChorePicture[]).map((p) => (
+                  <label key={p}>
+                    <input type="radio" name="picture" value={p} checked={(f.picture ?? guessPicture(f.title)) === p} onChange={() => set('picture', p)} />
+                    <ChoreIcon picture={p} size={26} />
+                    {CHORE_PICTURES[p].name}
+                  </label>
+                ))}
+              </fieldset>
+            )}
           </>
         )}
         {!editing && (

@@ -33,7 +33,14 @@ function DateSelector({ route }: { route: Route }) {
       <label className="dlabel">
         <span>
           {kicker && <small>{kicker}</small>}
-          {label}
+          {byMonth ? (
+            <>
+              <span className="lg">{label}</span>
+              <span className="sm">{MONTHS[d.getMonth()].slice(0, 3)} {d.getFullYear()}</span>
+            </>
+          ) : (
+            label
+          )}
         </span>
         <input
           type="date"

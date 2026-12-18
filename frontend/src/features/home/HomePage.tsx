@@ -1,6 +1,6 @@
 import type { CSSProperties, ReactNode } from 'react';
 import { isCheckable, itemColor } from '../../data/constants';
-import { byDateTime, householdPeople, isFor } from '../../data/selectors';
+import { budgetsIn, byDateTime, householdPeople, isFor, OVERDUE_BILL_DAYS, spentByCategory } from '../../data/selectors';
 import type { Item } from '../../data/types';
 import { addDays, hm, monthKey, parseDay, relDay, shortDay, to24, toDayKey } from '../../lib/dates';
 import { money } from '../../lib/money';
@@ -25,9 +25,8 @@ const STATUS_ICONS = {
 type StatusIcon = keyof typeof STATUS_ICONS;
 
 const PERSON_COLORS = ['var(--c1)', 'var(--c2)', 'var(--c5)', 'var(--c7)', 'var(--c6)', 'var(--c4)'];
-/** Missed chores and unpaid bills older than this stop counting against the household. */
+/** Missed chores older than this stop counting against the household. */
 const OVERDUE_CHORE_DAYS = 14;
-const OVERDUE_BILL_DAYS = 30;
 const BILLS_AHEAD_DAYS = 14;
 
 const plural = (n: number, word: string) => `${n} ${word}${n === 1 ? '' : 's'}`;
@@ -82,7 +81,7 @@ function Freshness({ now }: { now: Date }) {
 }
 
 export function HomePage() {
-  const { items, transactions, budgets, categories, members, sync } = useHousehold();
+  const { items, transactions, budgets: plan, categories, members, sync } = useHousehold();
   const { setDialog, now: realNow, day, isToday } = useUi();
   const setDone = useSetDone();
   // The dashboard describes the day picked in the header (today by default; the clock
@@ -99,8 +98,8 @@ export function HomePage() {
   const mk = monthKey(now);
   const daysInMonth = new Date(now.getFullYear(), now.getMonth() + 1, 0).getDate();
   const monthPct = now.getDate() / daysInMonth;
-  const spentBy: Record<string, number> = Object.fromEntries(categories.map((c) => [c, 0]));
-  for (const t of transactions) if (t.date.startsWith(mk) && t.amount < 0 && t.category in spentBy) spentBy[t.category] -= t.amount;
+  const spentBy = spentByCategory(transactions, categories, mk);
+  const budgets = budgetsIn(plan, mk);
   const budgetOf = (c: string) => budgets[c] ?? 0;
   const budget = categories.reduce((a, c) => a + budgetOf(c), 0);
   const spent = categories.reduce((a, c) => a + spentBy[c], 0);

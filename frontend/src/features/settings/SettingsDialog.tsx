@@ -1,5 +1,6 @@
 import { useState, type FormEvent } from 'react';
 import { ACCENTS, applyAccent, applyTheme, getAccent, getTheme, type Theme } from '../../lib/theme';
+import { isFor } from '../../data/selectors';
 import { hasName, useHousehold } from '../../state/household';
 import { addDays, parseDay } from '../../lib/dates';
 import { useUi } from '../../state/ui';
@@ -119,7 +120,7 @@ function Members() {
   };
 
   const choresFor = (m: string) =>
-    items.filter((i) => i.type === 'chore' && i.date >= weekStart && i.date <= weekEnd && i.who.trim().toLowerCase() === m.toLowerCase()).length;
+    items.filter((i) => i.type === 'chore' && i.date >= weekStart && i.date <= weekEnd && isFor(i, m)).length;
 
   return (
     <section>

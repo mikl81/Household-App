@@ -38,7 +38,7 @@ export function Toasts() {
                   t.undo?.();
                 }}
               >
-                Undo
+                {(t.ticks ?? 0) > 1 ? 'Undo last' : 'Undo'}
               </button>
             )}
             {t.itemId && t.type !== 'chore' && (

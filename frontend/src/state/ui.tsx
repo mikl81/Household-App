@@ -9,6 +9,7 @@ export type Dialog =
   | { kind: 'day'; date: DayKey }
   | { kind: 'form'; id?: number; date?: DayKey; type?: ItemType }
   | { kind: 'upload' }
+  | { kind: 'category'; name: string }
   | { kind: 'settings' }
   | null;
 
@@ -22,7 +23,15 @@ export interface Toast {
   itemId?: number;
   /** Puts back what the toast reports, such as a deleted item. */
   undo?: () => void;
+  /** Ticks in a row share one toast, which counts them and undoes the last. */
+  ticks?: number;
 }
+
+/** How long a toast offers Undo. Lists keep a ticked row in place for as long. */
+export const UNDO_MS = 9000;
+/** A reminder steps aside after this; the item stays under the bell. */
+const REMINDER_MS = 20_000;
+const MAX_TOASTS = 2;
 
 function useUiState() {
   const [dialog, setDialog] = useState<Dialog>(null);
@@ -48,8 +57,13 @@ function useUiState() {
   const toast = useCallback(
     (t: Omit<Toast, 'key'>) => {
       const key = nextKey.current++;
-      setToasts((list) => [...list, { ...t, key }]);
-      if (!t.itemId) setTimeout(() => dismissToast(key), t.undo ? 9000 : 4000);
+      setToasts((list) => {
+        const last = t.ticks ? list.find((x) => x.ticks) : undefined;
+        const n = (last?.ticks ?? 0) + (t.ticks ?? 0);
+        const next = last ? { ...t, key, ticks: n, title: `${n} things ticked off`, body: `Last one: ${t.title}.` } : { ...t, key };
+        return [...list.filter((x) => x !== last), next].slice(-MAX_TOASTS);
+      });
+      setTimeout(() => dismissToast(key), t.itemId ? REMINDER_MS : t.undo ? UNDO_MS : 4000);
     },
     [dismissToast],
   );

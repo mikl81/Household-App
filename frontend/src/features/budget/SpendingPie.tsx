@@ -8,9 +8,12 @@ const R = 100, r = 62, C = 110;
 const pt = (a: number, rad: number) => `${(C + rad * Math.cos(a)).toFixed(2)} ${(C + rad * Math.sin(a)).toFixed(2)}`;
 
 /** Donut of spending by category, with a ranked list beside it. */
-export function SpendingPie({ spent, total }: { spent: Record<Category, number>; total: number }) {
+export function SpendingPie({ spent: net, onPick }: { spent: Record<Category, number>; onPick: (c: Category) => void }) {
   const tip = useTooltip();
   const { categories } = useHousehold();
+  // A category with more refunds than spending has no slice.
+  const spent: Record<Category, number> = Object.fromEntries(categories.map((c) => [c, Math.max(0, net[c] ?? 0)]));
+  const total = categories.reduce((a, c) => a + spent[c], 0);
   if (!total) return <p className="note">No spending recorded for this month yet.</p>;
   let a = -Math.PI / 2;
   const share = (c: Category) => Math.round((spent[c] / total) * 100);
@@ -36,10 +39,12 @@ export function SpendingPie({ spent, total }: { spent: Record<Category, number>;
       <ul className="plist">
         {[...categories].sort((x, y) => spent[y] - spent[x]).map((c) => (
           <li key={c}>
-            <i style={{ background: categoryColor(c, categories) }} />
-            <span>{c}</span>
-            <b>{money(spent[c])}</b>
-            <em>{share(c)}%</em>
+            <button onClick={() => onPick(c)}>
+              <i style={{ background: categoryColor(c, categories) }} />
+              <span>{c}</span>
+              <b>{money(spent[c])}</b>
+              <em>{share(c)}%</em>
+            </button>
           </li>
         ))}
       </ul>

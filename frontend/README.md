@@ -21,22 +21,24 @@ src/
   lib/                   date and money helpers (dates are local YYYY-MM-DD keys, money is integer cents)
   data/                  types, constants, sample data, selectors
   state/
-    household.tsx        data store: items, transactions, budgets and their actions
+    household.tsx        data store: items, transactions, budgets, categories and their actions
     ui.tsx               UI state: open pop-up, selected month, calendar mode, toasts
+    useHeldTicks.ts      ticking in lists of unfinished things: a ticked row stays until Undo ends
     useRoute.ts          hash routing: #calendar, #events, #chores, #budget
-  components/            Header, Modal, DialogHost, Toasts, Tooltip
+  components/            Header, Modal, DialogHost, Toasts, Tooltip, and the parts pages share
+                         (Status pills, People, ChoreIcon pictures, TypeIcon, MoneyCell)
   features/
     calendar/            month grid, day and item pop-ups, add/edit form, colour wheel
     events/              Events page
-    chores/              Chores page with check-offs
-    budget/              budget page, editable tables, pie chart, heat map
+    chores/              Chores page: filter by person, today first, missed, coming up
+    budget/              budget page, bills, editable tables, category pop-up, pie chart, heat map
     upload/              statement upload (reading is simulated)
     notifications/       bell panel, upcoming items, pop-up reminders
 ```
 
 ## Connecting the backend later
 
-The store in `state/household.tsx` is the one place data changes. Its actions (`addItem`, `updateItem`, `setDone`, `addTransactions`, `updateTransaction`, `setBudget`) map onto the FastAPI modules in the architecture doc (`/api/h/{household_id}/calendar`, `/chores`, `/budget`). Swap the in-memory reducer for API calls and replace `createSampleData()` with fetched data. The upload dialog's simulated reading becomes a call to the budget module's import endpoint, and reminders come from the worker instead of page timers.
+The store in `state/household.tsx` is the one place data changes. Its actions (`addItem`, `updateItem`, `setDone`, `addTransactions`, `updateTransaction`, `deleteTransaction`, `setBudget`, `addCategory`, `renameCategory`, `removeCategory`) map onto the FastAPI modules in the architecture doc (`/api/h/{household_id}/calendar`, `/chores`, `/budget`). Budgets are stored by the month each amount starts in (`BudgetPlan` in `data/types.ts`), so a change never alters earlier months; read one month with `budgetsIn()`. Swap the in-memory reducer for API calls and replace `createSampleData()` with fetched data. The upload dialog's simulated reading becomes a call to the budget module's import endpoint, and reminders come from the worker instead of page timers.
 
 ## Installing on iPad (PWA)
 

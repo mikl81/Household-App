@@ -1,6 +1,6 @@
 import { dayKey, TODAY } from '../lib/dates';
 import { SAMPLE_MEMBERS as PEOPLE } from './constants';
-import { DEFAULT_CATEGORIES, type Budgets, type Category, type Item, type ItemType, type Transaction } from './types';
+import { DEFAULT_CATEGORIES, type BudgetPlan, type Budgets, type Category, type Item, type ItemType, type Transaction } from './types';
 
 /** Seeded random numbers so the sample household looks the same on every load. */
 function seeded(seed: number) {
@@ -91,5 +91,5 @@ export function createSampleData() {
       if (rnd() < 0.08) tx(d, pick(['Movie tickets', 'Bookstore', 'Mini golf', 'Concert']), 'Fun', -ri(1500, 6500));
     }
   }
-  return { items, transactions, budgets: { ...SAMPLE_BUDGETS }, categories: [...DEFAULT_CATEGORIES], members: [...PEOPLE], nextId: id };
+  return { items, transactions, budgets: Object.fromEntries(Object.entries(SAMPLE_BUDGETS).map(([c, v]) => [c, { '': v }])) as BudgetPlan, categories: [...DEFAULT_CATEGORIES], members: [...PEOPLE], nextId: id };
 }

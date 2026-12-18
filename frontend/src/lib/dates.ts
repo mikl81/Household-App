@@ -48,9 +48,23 @@ export function relDay(k: DayKey, today: DayKey = TODAY): string {
   return `In ${d} days`;
 }
 
-/** Sub-heading under relDay: repeats the weekday only when relDay hid it. */
-export const subDay = (k: DayKey) =>
-  parseDay(k).toLocaleDateString('en-US', /^(Today|Tomorrow)$/.test(relDay(k)) ? { weekday: 'long', month: 'long', day: 'numeric' } : { month: 'long', day: 'numeric' });
+const daysFrom = (a: DayKey, b: DayKey) => Math.round((parseDay(b).getTime() - parseDay(a).getTime()) / 864e5);
+/** "Today", "Tomorrow" or "Yesterday", or '' for any other day. */
+export const nearDay = (k: DayKey, today: DayKey) => (Math.abs(daysFrom(today, k)) <= 1 ? relDay(k, today) : '');
+
+/** Heading for a day in a list: the friendly name close to today, the plain date further out. */
+export function dayHead(k: DayKey, today: DayKey): { main: string; sub: string } {
+  const d = daysFrom(today, k);
+  if (nearDay(k, today)) return { main: relDay(k, today), sub: fmtDay(k) };
+  if (d > 0 && d < 7) return { main: relDay(k, today), sub: monthDay(k) };
+  return { main: shortDay(k), sub: Math.abs(d) <= 14 ? relDay(k, today) : '' };
+}
+
+export const monthDay = (k: DayKey) => parseDay(k).toLocaleDateString('en-US', { month: 'long', day: 'numeric' });
+/** Title for the n days after the chosen one: "Next 14 days" from today, the dates themselves otherwise. */
+export const spanTitle = (day: DayKey, today: DayKey, n: number) =>
+  day === today ? `Next ${n} days` : `${shortDay(addDays(day, 1))} to ${shortDay(addDays(day, n))}`;
+export const weekStartOf = (k: DayKey) => addDays(k, -parseDay(k).getDay());
 
 /** "5:30 PM" -> "17:30" */
 export function to24(t: string): string {

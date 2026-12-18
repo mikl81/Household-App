@@ -81,7 +81,8 @@ export function CalendarPage() {
           const s = sums(txOn(transactions, k));
           const step = shade && !out && k <= today ? heatStep(s.spent, max) : -2;
           const its = itemsOn(items, k);
-          const moneyLabel = [s.income ? `${money(s.income)} in` : '', s.spent ? `${money(s.spent)} spent` : ''].filter(Boolean).join(', ');
+          const cameIn = s.income + Math.max(0, -s.spent);
+          const moneyLabel = [cameIn ? `${money(cameIn)} in` : '', s.spent > 0 ? `${money(s.spent)} spent` : ''].filter(Boolean).join(', ');
           return (
             <div
               key={k}
@@ -107,10 +108,10 @@ export function CalendarPage() {
                 </button>
               ))}
               {its.length > 3 && <button className="more" data-day="1">+{its.length - 3} more</button>}
-              {(s.income > 0 || s.spent > 0) && (
+              {(cameIn > 0 || s.spent > 0) && (
                 <button className="money" data-day="1" aria-label={`${fmtDay(k)}: ${moneyLabel}`}>
-                  <span className="inc">{s.income ? `+${money(s.income)}` : ''}</span>
-                  <span>{s.spent ? `−${money(s.spent)}` : ''}</span>
+                  <span className="inc">{cameIn ? `+${money(cameIn)}` : ''}</span>
+                  <span>{s.spent > 0 ? `−${money(s.spent)}` : ''}</span>
                 </button>
               )}
             </div>
@@ -119,7 +120,7 @@ export function CalendarPage() {
       </div>
       <p className="note">
         Tap a day to see everything on it, tap an item to open it, or use + to add to that day.
-        {shade && ' Darker days had more spending; days still to come are left plain.'}
+        {shade && ' Stronger colour means more spent; days still to come are left plain.'}
         {members.length > 0 && ` Sample data for a household of ${listOf(members)}.`}
       </p>
     </section>
@@ -154,7 +155,7 @@ export function HeatScale({ max }: { max: number }) {
       {HEAT_RAMP.map((c) => (
         <i key={c} style={{ background: c }} />
       ))}
-      More · darkest is {money(max)} in a day
+      More{max > 1 && ` · strongest is ${money(max)} in a day`}
     </div>
   );
 }

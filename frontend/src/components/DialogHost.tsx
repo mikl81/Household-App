@@ -1,4 +1,5 @@
 import { useEffect, useState } from 'react';
+import { CategoryDialog } from '../features/budget/CategoryDialog';
 import { DayDialog } from '../features/calendar/DayDialog';
 import { ItemDialog } from '../features/calendar/ItemDialog';
 import { ItemForm } from '../features/calendar/ItemForm';
@@ -33,6 +34,9 @@ export function DialogHost() {
       break;
     case 'upload':
       body = <UploadDialog />;
+      break;
+    case 'category':
+      body = <CategoryDialog name={dialog.name} />;
       break;
     case 'settings':
       body = <SettingsDialog />;

@@ -18,7 +18,11 @@ export interface Item {
   /** Bills only: amount due in cents and budget category. */
   amount?: number;
   category?: Category;
+  /** Chores only: a picture chosen by hand; otherwise it is guessed from the title. */
+  picture?: ChorePicture;
 }
+
+export type ChorePicture = 'clean' | 'trash' | 'laundry' | 'dishes' | 'plants' | 'vacuum' | 'bathroom' | 'pet' | 'bed' | 'cooking';
 
 /** Budget categories are the household's own list; these are the ones a new household starts with. */
 export const DEFAULT_CATEGORIES = ['Housing', 'Groceries', 'Dining', 'Transport', 'Utilities', 'Kids', 'Fun'];
@@ -32,10 +36,16 @@ export interface Transaction {
   date: DayKey;
   description: string;
   category: TxCategory;
-  /** Cents: positive is income, negative is spending. */
+  /** Cents: negative is spending. Positive is income, or a refund when the category is a budget one. */
   amount: number;
   source?: 'upload';
 }
 
+/** Each category's monthly amount, in cents, for one month. */
 export type Budgets = Record<Category, number>;
+/**
+ * Budget amounts by the month they start in: { Dining: { '': 30000, '2026-11': 25000 } }.
+ * An amount holds until a later month sets its own, so earlier months never change. '' is "from the start".
+ */
+export type BudgetPlan = Record<Category, Record<string, number>>;
 
