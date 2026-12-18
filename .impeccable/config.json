@@ -1,0 +1,14 @@
+{
+  "detector": {
+    "ignoreRules": [],
+    "ignoreFiles": [],
+    "ignoreValues": [
+      {
+        "rule": "overused-font",
+        "value": "space grotesk",
+        "createdAt": "2026-12-18T00:22:01.836Z",
+        "reason": "Existing app heading font; the dashboard deliberately keeps the incumbent look"
+      }
+    ]
+  }
+}

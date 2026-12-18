@@ -1,0 +1,349 @@
+import type { CSSProperties, ReactNode } from 'react';
+import { isCheckable, itemColor } from '../../data/constants';
+import { byDateTime } from '../../data/selectors';
+import { CATEGORIES, type Category, type Item } from '../../data/types';
+import { addDays, fmtDay, hm, monthKey, parseDay, relDay, shortDay, to24, toDayKey } from '../../lib/dates';
+import { money } from '../../lib/money';
+import { useNow } from '../../lib/useNow';
+import { STALE_MS, useHousehold } from '../../state/household';
+import { useUi } from '../../state/ui';
+
+/** ok: nothing to do. warn: worth a look. bad: act now. */
+type Level = 'ok' | 'warn' | 'bad';
+
+/** Small status icons beside each row's verdict, drawn in the same stroke as the row icons. */
+const STATUS_ICONS = {
+  check: <><circle cx="12" cy="12" r="9" /><path d="m8 12.5 2.8 2.8L16 10" /></>,
+  fast: <><path d="m3 17 6-6 4 4 8-8" /><path d="M15 7h6v6" /></>,
+  alert: <><path d="M10.3 3.9 1.8 18a2 2 0 0 0 1.7 3h17a2 2 0 0 0 1.7-3L13.7 3.9a2 2 0 0 0-3.4 0z" /><path d="M12 9v4M12 17h.01" /></>,
+  clock: <><circle cx="12" cy="12" r="9" /><path d="M12 7v5l3 2" /></>,
+  hourglass: <><path d="M6 2h12M6 22h12" /><path d="M7 2v4l5 6 5-6V2M7 22v-4l5-6 5 6v4" /></>,
+  sun: <><circle cx="12" cy="12" r="4" /><path d="M12 2v2M12 20v2M4.9 4.9l1.4 1.4M17.7 17.7l1.4 1.4M2 12h2M20 12h2M4.9 19.1l1.4-1.4M17.7 6.3l1.4-1.4" /></>,
+  info: <><circle cx="12" cy="12" r="9" /><path d="M12 11v5M12 8h.01" /></>,
+  offline: <><path d="M2 8.8a15 15 0 0 1 4.2-2.6M22 8.8A15 15 0 0 0 10.7 5M5 12.9a10 10 0 0 1 5.2-2.7M19 12.9a10 10 0 0 0-2.4-1.6M8.5 16.4a5 5 0 0 1 7 0M12 20h.01M2 2l20 20" /></>,
+};
+type StatusIcon = keyof typeof STATUS_ICONS;
+
+const PERSON_COLORS = ['var(--c1)', 'var(--c2)', 'var(--c5)', 'var(--c7)', 'var(--c6)', 'var(--c4)'];
+/** Missed chores and unpaid bills older than this stop counting against the household. */
+const OVERDUE_CHORE_DAYS = 14;
+const OVERDUE_BILL_DAYS = 30;
+const BILLS_AHEAD_DAYS = 14;
+
+const plural = (n: number, word: string) => `${n} ${word}${n === 1 ? '' : 's'}`;
+const clock = (d: Date) => d.toLocaleTimeString('en-US', { hour: 'numeric', minute: '2-digit' });
+const worst = (levels: Level[]): Level => (levels.includes('bad') ? 'bad' : levels.includes('warn') ? 'warn' : 'ok');
+
+function Icon({ d, size = 30 }: { d: ReactNode; size?: number }) {
+  return (
+    <svg width={size} height={size} viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+      {d}
+    </svg>
+  );
+}
+
+function Row(props: { name: string; href: string; icon: ReactNode; level: Level; status: StatusIcon; verdict: string; figure: ReactNode; note: string; children: ReactNode }) {
+  return (
+    <section className={`drow2 ${props.level}`} aria-labelledby={`dash-${props.name}`}>
+      <div className="dname">
+        <h3 id={`dash-${props.name}`}>
+          <a href={props.href}>
+            <Icon d={props.icon} />
+            {props.name}
+          </a>
+        </h3>
+        <p className="dverdict"><Icon d={STATUS_ICONS[props.status]} size={20} />{props.verdict}</p>
+      </div>
+      <div className="dfig">
+        <strong>{props.figure}</strong>
+        <small>{props.note}</small>
+      </div>
+      <div className="ddetail">{props.children}</div>
+    </section>
+  );
+}
+
+/** Shows when the numbers were last confirmed, and warns when they may be out of date. */
+function Freshness({ now }: { now: Date }) {
+  const { sync } = useHousehold();
+  const stale = now.getTime() - sync.syncedAt.getTime() > STALE_MS;
+  if (sync.online && !stale) return null;
+  return (
+    <div className="dstale" role="status">
+      <Icon d={STATUS_ICONS[sync.online ? 'clock' : 'offline']} size={22} />
+      <p>
+        {sync.online
+          ? `Couldn't refresh since ${clock(sync.syncedAt)}. What you see may be out of date.`
+          : `You're offline. This is what was saved at ${clock(sync.syncedAt)}, so it may be out of date.`}
+      </p>
+      {sync.online && <button onClick={sync.refresh}>Try again</button>}
+    </div>
+  );
+}
+
+export function HomePage() {
+  const { items, transactions, budgets, sync } = useHousehold();
+  const { setDialog } = useUi();
+  // Re-read every minute and on wake, so a shared iPad left open never shows yesterday.
+  const now = useNow();
+  const today = toDayKey(now);
+  const nowHm = hm(now);
+  const open = (id: number) => () => setDialog({ kind: 'item', id });
+
+  // Money: this month's spending against the budget and against the calendar.
+  const mk = monthKey(now);
+  const daysInMonth = new Date(now.getFullYear(), now.getMonth() + 1, 0).getDate();
+  const monthPct = now.getDate() / daysInMonth;
+  const spentBy = Object.fromEntries(CATEGORIES.map((c) => [c, 0])) as Record<Category, number>;
+  for (const t of transactions) if (t.date.startsWith(mk) && t.amount < 0 && t.category !== 'Income') spentBy[t.category] -= t.amount;
+  const budget = CATEGORIES.reduce((a, c) => a + budgets[c], 0);
+  const spent = CATEGORIES.reduce((a, c) => a + spentBy[c], 0);
+  const hasBudget = budget > 0;
+  const left = budget - spent;
+  const spentPct = hasBudget ? spent / budget : 0;
+  const hot = CATEGORIES.filter((c) => budgets[c] > 0 && spentBy[c] / budgets[c] > monthPct + 0.1).sort(
+    (a, b) => spentBy[b] / budgets[b] - spentBy[a] / budgets[a],
+  );
+  const moneyLevel: Level = !hasBudget ? 'ok' : left < 0 ? 'bad' : spentPct > monthPct + 0.05 ? 'warn' : 'ok';
+  const moneyVerdict = !hasBudget ? 'No budget set' : { ok: 'On pace', warn: 'A bit fast', bad: 'Over budget' }[moneyLevel];
+  const moneyStatus: StatusIcon = !hasBudget ? 'info' : ({ ok: 'check', warn: 'fast', bad: 'alert' } as const)[moneyLevel];
+  const daysLeft = daysInMonth - now.getDate() + 1;
+
+  // Bills: unpaid ones only. Past-due bills come first, then the next two weeks.
+  const unpaid = items.filter((i) => i.type === 'bill' && !i.done).sort(byDateTime);
+  const pastDue = unpaid.filter((b) => b.date < today && b.date >= addDays(today, -OVERDUE_BILL_DAYS));
+  const upcoming = unpaid.filter((b) => b.date >= today && b.date <= addDays(today, BILLS_AHEAD_DAYS));
+  const bills = [...pastDue, ...upcoming];
+  const billsTotal = bills.reduce((a, b) => a + (b.amount ?? 0), 0);
+  const dueToday = upcoming.filter((b) => b.date === today);
+  const dueTomorrow = upcoming.filter((b) => b.date === addDays(today, 1));
+  const billsLevel: Level = pastDue.length || dueToday.length ? 'bad' : dueTomorrow.length ? 'warn' : 'ok';
+  const billsVerdict = pastDue.length
+    ? `${pastDue.length} past due`
+    : dueToday.length
+      ? `${dueToday.length} due today`
+      : dueTomorrow.length
+        ? `${dueTomorrow.length} due tomorrow`
+        : upcoming.length
+          ? 'Nothing urgent'
+          : 'Nothing due';
+  const billWhen = (b: Item) =>
+    b.date < today ? `Past due · ${shortDay(b.date)}` : b.date <= addDays(today, 1) ? `${relDay(b.date, today)}, ${shortDay(b.date)}` : shortDay(b.date);
+
+  // Chores: this week's progress (Sunday to Saturday, as on the Chores page), but anything
+  // missed in the last two weeks still counts as overdue, so Sunday never wipes the slate.
+  const chores = items.filter((i) => i.type === 'chore');
+  const weekStart = addDays(today, -parseDay(today).getDay());
+  const weekEnd = addDays(weekStart, 6);
+  const week = chores.filter((i) => i.date >= weekStart && i.date <= weekEnd);
+  const choresDone = week.filter((i) => i.done).length;
+  const overdue = chores.filter((i) => !i.done && i.date < today && i.date >= addDays(today, -OVERDUE_CHORE_DAYS));
+  const choresLevel: Level = overdue.length > 2 ? 'bad' : overdue.length ? 'warn' : 'ok';
+  const choresVerdict = overdue.length
+    ? `${overdue.length} overdue`
+    : !week.length
+      ? 'Nothing this week'
+      : choresDone === week.length
+        ? 'All done'
+        : 'On track';
+  // Everyone who has ever been given a chore, so the list follows the household rather than a fixed roster.
+  const people = [...new Set(chores.map((i) => i.who.trim()).filter(Boolean))].sort((a, b) => a.localeCompare(b));
+
+  // Today: everything on the calendar except bills. Only tasks, errands and chores can be "left";
+  // an event simply happens. A timed one whose time has passed without being ticked is late.
+  const todays = items.filter((i) => i.date === today && i.type !== 'bill').sort(byDateTime);
+  const todo = todays.filter((i) => isCheckable(i) && !i.done);
+  const isLate = (i: Item) => isCheckable(i) && !i.done && !!to24(i.time) && to24(i.time) < nowHm;
+  const isPast = (i: Item) => i.type === 'event' && !!to24(i.time) && to24(i.time) < nowHm;
+  const late = todo.filter(isLate);
+  const next = todays.find((i) => !i.done && !!to24(i.time) && to24(i.time) >= nowHm);
+  const todayLevel: Level = late.length ? 'warn' : 'ok';
+  const todayStatus: StatusIcon = late.length ? 'clock' : todo.length || next ? 'hourglass' : todays.length ? 'check' : 'sun';
+  const todayVerdict = late.length
+    ? `${late.length} late`
+    : todo.length
+      ? `${plural(todo.length, 'thing')} to do`
+      : next
+        ? 'Nothing to tick off'
+        : todays.length
+          ? 'All done'
+          : 'Free day';
+  // The big figure answers "what's next?"; with nothing ahead it falls back to what's late or unscheduled.
+  const label = (i: Item) => `${i.title}${i.who ? ` · ${i.who}` : ''}`;
+  const [todayFigure, todayNote] = next
+    ? [next.time, `Next: ${label(next)}`]
+    : late.length
+      ? [late[0].time, `Late: ${label(late[0])}`]
+      : todo.length
+        ? [String(todo.length), 'to do, no set time']
+        : todays.length
+          ? ['Done', 'nothing left today']
+          : ['Free', 'nothing on the calendar'];
+
+  // The headline sums up all four rows.
+  const level = worst([moneyLevel, billsLevel, choresLevel, todayLevel]);
+  const headline = { bad: ['Needs', 'attention'], warn: ['Mostly', 'on track'], ok: ['All', 'on track'] }[level];
+  const reasons = [
+    hasBudget && left < 0 && `Spending is ${money(-left)} over the month's budget.`,
+    moneyLevel === 'warn' && 'Spending is a little ahead of the month.',
+    pastDue.length && `${plural(pastDue.length, 'bill')} past due.`,
+    dueToday.length && `${plural(dueToday.length, 'bill')} due today.`,
+    dueTomorrow.length && `${plural(dueTomorrow.length, 'bill')} due tomorrow.`,
+    overdue.length && `${plural(overdue.length, 'chore')} overdue.`,
+    late.length && `${late.length === 1 ? `${late[0].title} is` : `${late.length} things are`} late today.`,
+  ].filter(Boolean);
+
+  return (
+    <div className={`dash ${level}`}>
+      <Freshness now={now} />
+      <section className="dhead">
+        <div>
+          <p className="ddate">
+            {fmtDay(today)} <span>· Updated {clock(sync.syncedAt)}</span>
+          </p>
+          <h2>
+            {headline[0]} <em>{headline[1]}</em>
+          </h2>
+        </div>
+        <p>{reasons.length ? reasons.join(' ') : 'Money, bills, chores and today all look fine.'}</p>
+      </section>
+
+      <div className="drows">
+        <Row
+          name="Money"
+          href="#budget"
+          icon={<><rect x="2" y="6" width="20" height="13" rx="2" /><circle cx="12" cy="12.5" r="2.5" /></>}
+          level={moneyLevel}
+          status={moneyStatus}
+          verdict={moneyVerdict}
+          figure={money(hasBudget ? Math.abs(left) : spent)}
+          note={!hasBudget ? 'spent this month' : left < 0 ? `over the ${money(budget)} budget` : `left of ${money(budget)} this month`}
+        >
+          {hasBudget ? (
+            <>
+              <div
+                className="dpace"
+                role="img"
+                aria-label={`${Math.round(spentPct * 100)}% of the budget spent, ${Math.round(monthPct * 100)}% of the month gone`}
+              >
+                <i style={{ width: `${Math.min(100, spentPct * 100)}%` }} />
+                <u style={{ left: `${monthPct * 100}%` }} />
+              </div>
+              <p className="dmeta">
+                {Math.round(spentPct * 100)}% spent, {Math.round(monthPct * 100)}% of the month gone.{' '}
+                {left > 0 && `About ${money(left / daysLeft)} a day for the ${plural(daysLeft, 'day')} left. `}
+                {hot.length > 0 && `${hot.slice(0, 2).join(' and ')} ${hot.length > 1 ? 'are' : 'is'} running highest.`}
+              </p>
+            </>
+          ) : (
+            <p className="dmeta">
+              Set a monthly amount for each category and this row will show whether spending is on pace. <a href="#budget">Set a budget</a>
+            </p>
+          )}
+        </Row>
+
+        <Row
+          name="Bills"
+          href="#budget"
+          icon={<><path d="M6 2h12v20l-3-2-3 2-3-2-3 2z" /><path d="M9 7h6M9 11h6" /></>}
+          level={billsLevel}
+          status={({ ok: 'check', warn: 'clock', bad: 'alert' } as const)[billsLevel]}
+          verdict={billsVerdict}
+          figure={money(billsTotal)}
+          note={pastDue.length ? 'unpaid, including past due' : `due in the next ${BILLS_AHEAD_DAYS} days`}
+        >
+          {bills.length ? (
+            <ul className="dpills">
+              {bills.slice(0, 4).map((b) => (
+                <li key={b.id}>
+                  <button className={b.date <= addDays(today, 1) ? 'soon' : ''} onClick={open(b.id)}>
+                    <b>{b.title} · {money(b.amount ?? 0)}</b>
+                    <span>{billWhen(b)}</span>
+                  </button>
+                </li>
+              ))}
+              {bills.length > 4 && <li className="dmore"><a href="#budget">+{bills.length - 4} more</a></li>}
+            </ul>
+          ) : (
+            <p className="dmeta">Every bill is paid and nothing is due in the next {BILLS_AHEAD_DAYS} days.</p>
+          )}
+        </Row>
+
+        <Row
+          name="Chores"
+          href="#chores"
+          icon={<><rect x="3" y="3" width="18" height="18" rx="3" /><path d="m8 12 3 3 5-6" /></>}
+          level={choresLevel}
+          status={overdue.length ? 'clock' : week.length ? 'check' : 'info'}
+          verdict={choresVerdict}
+          figure={week.length ? `${choresDone} of ${week.length}` : '0'}
+          note={week.length ? 'done this week' : 'chores this week'}
+        >
+          {people.length ? (
+            <ul className="dpeople">
+              {people.map((p, n) => {
+                const mine = week.filter((i) => i.who.trim() === p);
+                const d = mine.filter((i) => i.done).length;
+                const behind = overdue.filter((i) => i.who.trim() === p).length;
+                return (
+                  <li key={p} style={{ '--k': PERSON_COLORS[n % PERSON_COLORS.length] } as CSSProperties}>
+                    <b>
+                      {p}
+                      <span>{mine.length ? `${d}/${mine.length}` : 'None'}</span>
+                    </b>
+                    {mine.length ? (
+                      <div className="dbar" role="img" aria-label={`${p}: ${d} of ${mine.length} done this week`}>
+                        <i style={{ width: `${(d / mine.length) * 100}%` }} />
+                      </div>
+                    ) : (
+                      <p className="dnone">No chores this week</p>
+                    )}
+                    {behind > 0 && <p className="dlate">{behind} overdue</p>}
+                  </li>
+                );
+              })}
+            </ul>
+          ) : (
+            <p className="dmeta">
+              No one has any chores yet. <a href="#chores">Add a chore</a>
+            </p>
+          )}
+        </Row>
+
+        <Row
+          name="Today"
+          href="#events"
+          icon={<><rect x="3" y="5" width="18" height="16" rx="2" /><path d="M3 10h18M8 3v4M16 3v4" /></>}
+          level={todayLevel}
+          status={todayStatus}
+          verdict={todayVerdict}
+          figure={todayFigure}
+          note={todayNote}
+        >
+          {todays.length ? (
+            <ul className="dpills">
+              {todays.slice(0, 6).map((i) => {
+                const lateNow = isLate(i);
+                return (
+                  <li key={i.id}>
+                    <button
+                      className={i.done ? 'done' : lateNow ? 'late' : isPast(i) ? 'past' : ''}
+                      style={{ '--k': itemColor(i) } as CSSProperties}
+                      onClick={open(i.id)}
+                    >
+                      <b>{i.time ? `${i.time} · ` : ''}{i.title}</b>
+                      <span>{[lateNow && 'Late', i.done && 'Done', i.who, i.type === 'event' ? i.where : i.type].filter(Boolean).join(' · ')}</span>
+                    </button>
+                  </li>
+                );
+              })}
+              {todays.length > 6 && <li className="dmore"><a href="#events">+{todays.length - 6} more</a></li>}
+            </ul>
+          ) : (
+            <p className="dmeta">Nothing is on the calendar today.</p>
+          )}
+        </Row>
+      </div>
+    </div>
+  );
+}

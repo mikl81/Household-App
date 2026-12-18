@@ -2,7 +2,7 @@ import { useUi } from '../state/ui';
 import { ROUTES, type Route } from '../state/useRoute';
 import { useNotifications } from '../features/notifications/useNotifications';
 
-const LABELS: Record<Route, string> = { calendar: 'Calendar', events: 'Events', chores: 'Chores', budget: 'Budget' };
+const LABELS: Record<Route, string> = { home: 'Home', calendar: 'Calendar', events: 'Events', chores: 'Chores', budget: 'Budget' };
 
 export function Header({ route }: { route: Route }) {
   const { setDialog, setPanelOpen } = useUi();

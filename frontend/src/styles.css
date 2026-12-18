@@ -114,6 +114,71 @@ header button{border-color:currentColor;background:transparent;color:inherit}
 .toolbar{display:flex;gap:10px;flex-wrap:wrap;align-items:center;justify-content:space-between;margin:8px 0 12px}
 .toolbar h2{font-size:26px}
 
+/* home dashboard: a headline verdict, then one status row per area */
+.dash{--ok:var(--pos);--warn:light-dark(#a35f00,#f2a600);--bad:var(--c8)}
+.dhead{display:flex;align-items:flex-end;justify-content:space-between;gap:16px 32px;flex-wrap:wrap;padding:28px 0 18px}
+.ddate{margin:0 0 8px;font-size:15px;font-weight:600;color:var(--mute)}
+.ddate span{font-weight:500}
+.dstale{display:flex;align-items:center;gap:12px;margin:20px 0 0;padding:12px 16px;border:1px solid var(--warn);border-radius:12px;background:light-dark(#fff6e5,#2a1f08)}
+.dstale svg{color:var(--warn);flex:none}
+.dstale p{margin:0;flex:1;font-weight:600}
+.dstale button{min-height:44px;flex:none}
+.dhead h2{font-size:clamp(40px,6vw,64px);letter-spacing:-.02em}
+.dhead h2 em{font-style:normal;background:var(--field);color:var(--fieldink);padding:0 .18em;border-radius:12px;box-decoration-break:clone;-webkit-box-decoration-break:clone}
+.dash.bad .dhead h2 em{background:var(--bad);color:#fff}
+.dhead>p{margin:0;font-size:17px;color:var(--mute);max-width:36ch;text-align:right}
+.drows{border-top:2px solid var(--ink)}
+.drow2{display:grid;grid-template-columns:200px 230px minmax(0,1fr);gap:16px 28px;align-items:center;padding:22px 0;border-bottom:1px solid var(--line)}
+.dname h3{font-size:30px}
+.dname a{color:inherit;text-decoration:none;display:inline-flex;align-items:center;gap:12px;min-height:44px;border-radius:8px}
+.dname a:hover{text-decoration:underline;text-decoration-thickness:2px;text-underline-offset:5px}
+.dname svg{flex:none}
+.dverdict{display:flex;align-items:center;gap:8px;margin:6px 0 0;font-weight:700;font-size:17px}
+.dverdict svg{color:var(--ok);flex:none}
+.drow2.warn .dverdict svg{color:var(--warn)}
+.drow2.bad .dverdict svg{color:var(--bad)}
+.drow2.bad .dverdict{color:var(--bad)}
+.dfig strong{display:block;font:700 clamp(34px,4vw,48px)/1.05 "Space Grotesk",sans-serif;font-variant-numeric:tabular-nums}
+.dfig small{display:block;font-size:15px;color:var(--mute);margin-top:6px}
+.dmeta{margin:0;font-size:15px;color:var(--mute)}
+.dpace{position:relative;height:14px;border-radius:7px;background:var(--soft);margin:4px 0 12px}
+.dpace i{position:absolute;inset:0 auto 0 0;background:var(--ink);border-radius:7px}
+.drow2.bad .dpace i{background:var(--bad)}
+.dpace u{position:absolute;top:-5px;bottom:-5px;width:3px;margin-left:-1.5px;background:var(--ok);border-radius:2px}
+.dpills{list-style:none;margin:0;padding:0;display:flex;flex-wrap:wrap;gap:10px}
+.dpills button{position:relative;display:flex;flex-direction:column;align-items:flex-start;text-align:left;border:0;border-radius:12px;background:var(--soft);padding:10px 16px 10px 36px;min-height:60px;font-weight:400}
+.dpills button::before{content:"";position:absolute;left:14px;top:17px;width:12px;height:12px;border-radius:4px;background:var(--k,var(--ink))}
+.dpills b{font-size:17px}
+.dpills span{font-size:14px;color:var(--mute)}
+.dpills button.soon{--k:var(--bad)}
+.dpills button.done b{text-decoration:line-through;color:var(--mute)}
+.dpills button.past b{color:var(--mute)}
+.dpills button.late{background:light-dark(#fff6e5,#2a1f08)}
+.dpills button.late span{color:var(--warn);font-weight:600}
+.dmeta a{color:var(--ink);font-weight:600;text-underline-offset:3px}
+.dnone{margin:4px 0 0;font-size:14px;color:var(--mute)}
+.dlate{margin:4px 0 0;font-size:14px;font-weight:600;color:var(--warn)}
+.dmore{display:flex;align-items:center}
+.dmore a{color:var(--ink);font-weight:600;padding:10px 6px;min-height:44px;display:flex;align-items:center}
+.dpeople{list-style:none;margin:0;padding:0;display:grid;grid-template-columns:repeat(auto-fit,minmax(150px,1fr));gap:12px 28px}
+.dpeople b{display:flex;justify-content:space-between;font-size:17px;font-variant-numeric:tabular-nums}
+.dbar{height:14px;border-radius:7px;background:var(--soft);overflow:hidden;margin-top:4px}
+.dbar i{display:block;height:100%;min-width:6px;background:var(--k);border-radius:7px}
+/* iPad portrait: name and number share a line, detail runs full width under them */
+@media(max-width:900px){
+ .drow2{grid-template-columns:minmax(0,1fr) auto}
+ .ddetail{grid-column:1/-1}
+ .dfig{text-align:right}
+ .dhead>p{text-align:left}
+}
+@media(max-width:480px){
+ .dname h3{font-size:24px}
+ .dfig strong{font-size:30px}
+ .dpills li,.dpills button{width:100%}
+ .dpeople{grid-template-columns:minmax(0,1fr)}
+ .dstale{flex-wrap:wrap}
+}
+
 /* budget */
 .cols{display:grid;grid-template-columns:minmax(0,1.15fr) minmax(0,1fr);gap:20px;align-items:start}
 @media(max-width:900px){.cols{grid-template-columns:minmax(0,1fr)}}

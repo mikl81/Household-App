@@ -1,0 +1,84 @@
+# Product
+
+<!-- impeccable:product-schema 1 -->
+
+## Platform
+
+web
+
+An installable PWA (React 19 + TypeScript + Vite in `frontend/`). It runs as a web app on phones, PCs and iPads. On iPad it is added to the Home Screen and opens full screen.
+
+## Users
+
+One household of adults and children of mixed ages.
+
+- **Adults** run the household: the budget, bills, statement uploads, the calendar, and handing out chores and errands.
+- **Children** mostly see and tick off their own chores and check upcoming events. The ages are mixed, so chore views must work for the youngest child, including early readers.
+- **Setting:** a shared iPad at home that people glance at and tap in passing, plus each person's phone and the household PC.
+
+## Product Purpose
+
+One place for a household's calendar, budget and chores. It shows each day's events, tasks, errands, chores and bills next to that day's income and spending, so the household can plan its time and money together and see who is doing what.
+
+Success means the household uses it in place of a separate calendar, budget spreadsheet and chore chart. Money stays visible next to plans, and everyone can see and finish their share of the work.
+
+## Positioning
+
+Three things matter equally, and a calendar, a budget app and a chore chart used side by side can't offer them together:
+
+1. **One view of a day:** each day's money (income, spending, bills due) sits next to its events and chores on the same calendar.
+2. **Private and self-hosted:** the household's data, including its finances, stays on its own PC. Tailscale makes it reachable, and nothing is open to the public internet.
+3. **Shared accountability:** chores and errands are assigned to people, and progress is visible to the whole household.
+
+## Operating Context
+
+- Used day to day on a shared iPad (glanced at from across a room, tapped by adults and children), on personal phones, and on a PC.
+- Hosted on one household PC with Docker Compose (nginx, FastAPI, ARQ worker, PostgreSQL, Redis), served over HTTPS through Tailscale. See `HOSTING.md`.
+- Inputs: pictures of bank statements and transaction screenshots, which become budget transactions.
+- Reminders: in-app pop-ups, a notification bell, and web push on an iPad with the app installed (iPadOS 16.4+).
+
+## Capabilities and Constraints
+
+**Capabilities (front end feature-complete on sample data):**
+- Month calendar with each day's income and expenses beside its items. It switches between the events view and a spending heat map.
+- Item types: event, task, errand, chore and bill due. Items can be added, edited, coloured, deleted and checked off (tasks, errands and chores), and each opens in a detail pop-up.
+- Events page (what's coming up), Chores page (progress by person, check-offs), and Budget page (spreadsheet-style editable tables, spending-by-category pie chart, daily spending heat map, upcoming bills).
+- Statement upload, which is still simulated in the front end.
+- Notifications panel, pop-up reminders and web push.
+
+**Constraints:**
+- **Works on phone, PC and iPad.** Every surface has to work well on all three. None of them is an afterthought.
+- **Touch first on iPad.** Every action works with a finger: targets large enough to tap, and nothing that only works on hover.
+- **Readable at a glance.** The key information on the shared iPad can be read from a few feet away.
+- Money is stored as integer cents and dates as local `YYYY-MM-DD` keys (`frontend/src/lib/`).
+- Routing is hash-based: `#calendar`, `#events`, `#chores`, `#budget`.
+- All data changes go through the store in `frontend/src/state/household.tsx`, which is where the backend API will be connected.
+
+**Undecided / not built yet:**
+- Google sign-in and accounts, including whether children get their own logins.
+- Real statement reading, push delivery and its subscription endpoint, and row-level security.
+- Whether children can see the budget.
+
+## Brand Commitments
+
+None confirmed as binding. Existing assets: the app name "Household", the mint theme colour `#b8f5d0` and the icons in `frontend/public/icons/`, as defined in `frontend/public/manifest.webmanifest`. The static prototype at the repo root (`index.html`, `css/`, `js/`) is kept as a design reference only.
+
+## Evidence on Hand
+
+- Sample household data in `frontend/src/data/sampleData.ts` (people in `constants.ts`: Michael, Jordan, Ava). It is placeholder data, not real household records.
+- No real user research, testimonials or usage data. Don't make any up.
+
+## Product Principles
+
+1. **Time and money together.** A day's plans and its money belong in the same view; don't split them into separate tools.
+2. **Built for everyone in the house.** If a child who is still learning to read can't use the chore views, they aren't finished.
+3. **Glanceable first, detailed on demand.** The shared screen answers "what's today, what's mine, what's due" at a glance; the detail is one tap away.
+4. **Fair and visible.** Who is responsible for each item, and whether it's done, is always clear.
+5. **The household's data stays the household's.** Nothing in the product should assume a third-party cloud.
+
+## Accessibility & Inclusion
+
+- **Reading difficulty** (dyslexia and early readers): plain, short words; icons alongside text labels, especially on chores and item types; meaning that doesn't depend on reading long text.
+- **Children of mixed ages** use the chore views, so those views must work for the youngest.
+- **Touch and distance:** large tap targets, and text and status that can be read from across a room on the shared iPad.
+- WCAG AA as the baseline for everything else (contrast, keyboard use on PC, screen readers).

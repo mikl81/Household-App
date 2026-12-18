@@ -19,7 +19,7 @@ export function ItemDialog({ id }: { id: number }) {
       [i.type === 'bill' ? 'Amount' : 'Notes', i.notes],
     ] as [string, string][]
   ).filter((r) => r[1]);
-  if (i.type === 'bill') rows.push(['Status', i.date <= TODAY ? 'Paid' : 'Upcoming']);
+  if (i.type === 'bill') rows.push(['Status', i.done ? 'Paid' : i.date < TODAY ? 'Not paid, past due' : i.date === TODAY ? 'Due today' : 'Upcoming']);
   if (isCheckable(i)) rows.push(['Status', i.done ? 'Done' : 'Not done yet']);
 
   return (
@@ -35,6 +35,9 @@ export function ItemDialog({ id }: { id: number }) {
         ))}
       </dl>
       <div className="row">
+        {i.type === 'bill' && (
+          <button className="pri" onClick={() => setDone(i.id, !i.done)}>{i.done ? 'Mark not paid' : 'Mark paid'}</button>
+        )}
         {isCheckable(i) && (
           <button className="pri" onClick={() => setDone(i.id, !i.done)}>{i.done ? 'Mark not done' : 'Mark done'}</button>
         )}
