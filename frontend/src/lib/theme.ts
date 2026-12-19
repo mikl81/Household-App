@@ -21,19 +21,21 @@ export function applyTheme(t: Theme = getTheme()) {
  * The colour palettes in Settings > Colour palette. `color` is the primary: the header and the app
  * icon. `sec` fills the big page panels. `acc` is for buttons, the open tab, today and links, so it
  * is strong enough for white text. Everything else (page, rows, lines, text, dark mode) is worked
- * out from these three in paletteVars(). `bad` and `warn` are the hues of the error red and warning
- * amber: each stays clearly red or amber but leans toward the palette, and keeps clear of its `acc`.
+ * out from these three in paletteVars(). `bad` and `warn` are the error and warning colours, taken
+ * from the palette itself where it has a warm colour (Sunset and Berry deepen their pink, Playroom and
+ * Lilac their yellow or lime) and otherwise set against it (Meadow's watermelon answers its teal). Each
+ * keeps clear of `acc`, so a warning never reads as a button.
  * When this list changes, update src/data/appIcons.json and run `npm run icons` (see CLAUDE.md).
  */
 export const ACCENTS = [
-  { id: 'meadow', label: 'Meadow', group: 'Analogous', color: '#b8f5d0', sec: '#c4ecf5', acc: '#0f7a5c', bad: 356, warn: 36 },
-  { id: 'sunset', label: 'Sunset', group: 'Analogous', color: '#ffd2b0', sec: '#ffcfe0', acc: '#c2410c', bad: 348, warn: 42 },
-  { id: 'harbor', label: 'Harbor', group: 'Complementary', color: '#bfe0ff', sec: '#ffdcc2', acc: '#c2410c', bad: 354, warn: 43 },
-  { id: 'lilac', label: 'Lilac and lime', group: 'Complementary', color: '#dccfff', sec: '#e4f5a6', acc: '#6a3fd1', bad: 340, warn: 40 },
-  { id: 'playroom', label: 'Playroom', group: 'Triadic', color: '#bfe0ff', sec: '#fff0a8', acc: '#c92a63', bad: 4, warn: 32 },
-  { id: 'garden', label: 'Garden', group: 'Triadic', color: '#b8f5d0', sec: '#ffd8b8', acc: '#6741d9', bad: 352, warn: 38 },
-  { id: 'citrus', label: 'Citrus', group: 'Split complementary', color: '#ffd2b0', sec: '#c9e7ff', acc: '#4c3fd6', bad: 350, warn: 42 },
-  { id: 'berry', label: 'Berry', group: 'Split complementary', color: '#ffc9dc', sec: '#c6f1e1', acc: '#0e7480', bad: 345, warn: 36 },
+  { id: 'meadow', label: 'Meadow', group: 'Analogous', color: '#b8f5d0', sec: '#c4ecf5', acc: '#0f7a5c', bad: '#e0566b', warn: '#f0954a' },
+  { id: 'sunset', label: 'Sunset', group: 'Analogous', color: '#ffd2b0', sec: '#ffcfe0', acc: '#c2410c', bad: '#d6336c', warn: '#e6b422' },
+  { id: 'harbor', label: 'Harbor', group: 'Complementary', color: '#bfe0ff', sec: '#ffdcc2', acc: '#c2410c', bad: '#d93a4f', warn: '#e9b52f' },
+  { id: 'lilac', label: 'Lilac and lime', group: 'Complementary', color: '#dccfff', sec: '#e4f5a6', acc: '#6a3fd1', bad: '#d1387a', warn: '#d9c02b' },
+  { id: 'playroom', label: 'Playroom', group: 'Triadic', color: '#bfe0ff', sec: '#fff0a8', acc: '#c92a63', bad: '#e5483a', warn: '#f0bd2c' },
+  { id: 'garden', label: 'Garden', group: 'Triadic', color: '#b8f5d0', sec: '#ffd8b8', acc: '#6741d9', bad: '#db4a64', warn: '#f29a52' },
+  { id: 'citrus', label: 'Citrus', group: 'Split complementary', color: '#ffd2b0', sec: '#c9e7ff', acc: '#4c3fd6', bad: '#d94060', warn: '#f28c38' },
+  { id: 'berry', label: 'Berry', group: 'Split complementary', color: '#ffc9dc', sec: '#c6f1e1', acc: '#0e7480', bad: '#cf3f78', warn: '#eba33c' },
 ] as const;
 export type Accent = (typeof ACCENTS)[number]['id'];
 export const PALETTE_GROUPS = [...new Set(ACCENTS.map((a) => a.group))];
@@ -57,7 +59,7 @@ function hsl(hex: string) {
   const l = max - d / 2;
   const s = d ? d / (1 - Math.abs(2 * l - 1)) : 0;
   const h = !d ? 0 : max === r ? ((g - b) / d + 6) % 6 : max === g ? (b - r) / d + 2 : (r - g) / d + 4;
-  return { h: Math.round(h * 60), s: Math.round(s * 100) };
+  return { h: Math.round(h * 60), s: Math.round(s * 100), l: Math.round(l * 100) };
 }
 const css = (h: number, s: number, l: number) => `hsl(${h} ${s}% ${l}%)`;
 
@@ -93,42 +95,48 @@ function solveL(h: number, s: number, from: number, to: number, min: number, on:
 }
 
 /**
- * Error red and warning amber for one palette, light and dark. Fills (bars, rings, dots) stay
- * bright; the text colours are solved against the tinted panels they sit on, and the solid fills
- * against the white or near-black text they carry.
+ * Error and warning colours for one palette, light and dark, from its `bad` and `warn` anchors. The
+ * anchors' own hue and saturation carry through; only lightness is solved, so text reads at 4.6:1 on
+ * the tinted panels it sits on and the solid fills carry their white or near-black text.
  */
 function statusVars(p: (typeof ACCENTS)[number]): Record<string, string> {
   const both = (light: string, dark: string) => `light-dark(${light},${dark})`;
   const pri = hsl(p.color);
   const white = [255, 255, 255];
+  const ink = [17, 17, 17];
   const panelD = rgbOf(pri.h, 16, 9);
   const softL = rgbOf(pri.h, 30, 96);
   const softD = rgbOf(pri.h, 16, 13);
-  const { bad: b, warn: w } = p;
-  // red
-  const badL = rgbOf(b, 78, 58);
-  const badD = rgbOf(b, 76, 64);
-  const badInkL = solveL(b, 72, 45, 15, 4.6, () => [white, mixRgb(badL, white, 0.2), mixRgb(badL, softL, 0.17)]);
-  const badInkD = solveL(b, 100, 70, 95, 4.6, () => [panelD, mixRgb(badD, panelD, 0.2), mixRgb(badD, softD, 0.17)]);
-  const badFill = solveL(b, 70, 52, 20, 4.6, () => [white]);
-  // amber
-  const warnL = rgbOf(w, 100, 33);
-  const warnD = rgbOf(w, 100, 48);
-  const washL = rgbOf(w, 100, 92);
-  const washD = rgbOf(w, 60, 11);
-  const warnInkL = solveL(w, 100, 33, 10, 4.6, () => [white, mixRgb(warnL, white, 0.2), washL]);
-  const warnInkD = solveL(w, 100, 48, 90, 4.6, () => [panelD, mixRgb(warnD, panelD, 0.2), washD]);
-  const dark = [17, 17, 17];
-  const warnFillL = solveL(w, 100, 70, 85, 7, () => [dark]);
-  const warnFillD = solveL(w, 95, 48, 80, 7, () => [dark]);
+  const bad = hsl(p.bad);
+  const warn = hsl(p.warn);
+  const bl = bad.l;
+  const wl = warn.l;
+  const badDL = Math.min(bl + 6, 70);
+  const badInkS = Math.min(bad.s + 25, 100);
+  const badL = rgbOf(bad.h, bad.s, bl);
+  const badD = rgbOf(bad.h, bad.s, badDL);
+  const badInkL = solveL(bad.h, bad.s, 45, 12, 4.6, () => [white, mixRgb(badL, white, 0.2), mixRgb(badL, softL, 0.17)]);
+  const badInkD = solveL(bad.h, badInkS, 68, 95, 4.6, () => [panelD, mixRgb(badD, panelD, 0.2), mixRgb(badD, softD, 0.17)]);
+  const badFill = solveL(bad.h, bad.s, bl, 18, 4.6, () => [white]);
+  const warnDL = Math.max(wl - 6, 48);
+  // the bar, icon and border colour is the anchor itself: always beside text that says the same thing,
+  // so it stays clean amber or yellow in light mode instead of being darkened to olive
+  const warnL = rgbOf(warn.h, warn.s, wl);
+  const warnD = rgbOf(warn.h, warn.s, warnDL);
+  const washS = Math.min(warn.s, 90);
+  const washL = rgbOf(warn.h, washS, 92);
+  const washD = rgbOf(warn.h, 45, 11);
+  const warnInkL = solveL(warn.h, warn.s, 40, 10, 4.6, () => [white, mixRgb(warnL, white, 0.2), washL]);
+  const warnInkD = solveL(warn.h, warn.s, wl, 92, 4.6, () => [panelD, mixRgb(warnD, panelD, 0.2), washD]);
+  const warnBright = solveL(warn.h, warn.s, wl, 88, 7, () => [ink]);
   return {
-    '--bad': both(css(b, 78, 58), css(b, 76, 64)),
-    '--badink': both(css(b, 72, badInkL), css(b, 100, badInkD)),
-    '--badfill': css(b, 70, badFill),
-    '--warn': both(css(w, 100, 33), css(w, 100, 48)),
-    '--warnink': both(css(w, 100, warnInkL), css(w, 100, warnInkD)),
-    '--warnfill': both(css(w, 100, warnFillL), css(w, 95, warnFillD)),
-    '--warnwash': both(css(w, 100, 92), css(w, 60, 11)),
+    '--bad': both(css(bad.h, bad.s, bl), css(bad.h, bad.s, badDL)),
+    '--badink': both(css(bad.h, bad.s, badInkL), css(bad.h, badInkS, badInkD)),
+    '--badfill': css(bad.h, bad.s, badFill),
+    '--warn': both(css(warn.h, warn.s, wl), css(warn.h, warn.s, warnDL)),
+    '--warnink': both(css(warn.h, warn.s, warnInkL), css(warn.h, warn.s, warnInkD)),
+    '--warnfill': css(warn.h, warn.s, warnBright),
+    '--warnwash': both(css(warn.h, washS, 92), css(warn.h, 45, 11)),
   };
 }
 
