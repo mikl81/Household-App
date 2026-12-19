@@ -3,13 +3,13 @@ import { HEAT_RAMP, heatStep, TYPE_ORDER, TYPES } from '../../data/constants';
 import { initials, itemsOn, sums, txOn } from '../../data/selectors';
 import type { Item } from '../../data/types';
 import { TypeIcon } from '../../components/TypeIcon';
-import { dayKey, fmtDay, monthKey, MONTHS, parseDay, WEEKDAYS_SHORT, type DayKey } from '../../lib/dates';
+import { dayKey, fmtDay, monthKey, MONTHS, parseDay, WEEKDAYS_SHORT, weekStartOf, type DayKey } from '../../lib/dates';
 import { money } from '../../lib/money';
+import { PHONE, useMedia } from '../../lib/useMedia';
 import { useHousehold } from '../../state/household';
 import { useUi } from '../../state/ui';
+import { WeekList } from './WeekList';
 
-/** Below this width chips are icons only, so a tap anywhere in a day opens the day. */
-const COMPACT = '(max-width: 700px)';
 /** Spending shades sit behind the plans, so they stay light enough for text and chips on top. */
 const shadeOf = (step: number) => `color-mix(in srgb, var(--c1) ${6 + step * 7}%, var(--panel))`;
 
@@ -23,6 +23,7 @@ function chipLabel(i: Item) {
 export function CalendarPage() {
   const { items, transactions, members } = useHousehold();
   const { month, day, today, setDay, shadeSpending: shade, setShadeSpending, setDialog } = useUi();
+  const phone = useMedia(PHONE);
   const y = month.getFullYear();
   const m = month.getMonth();
   const mk = monthKey(month);
@@ -33,18 +34,29 @@ export function CalendarPage() {
   const max = Math.max(1, ...days.filter((k) => k.startsWith(mk) && k <= today).map((k) => sums(txOn(transactions, k)).spent));
 
   // One tap, no waiting: "+" adds, a chip opens its item, anything else in the day opens the day.
-  // On phones the chips are small icons, so the whole day is the target.
   const onDayClick = (e: MouseEvent, k: DayKey) => {
     const target = (e.target as HTMLElement).closest<HTMLElement>('button');
     if (target?.dataset.add) return setDialog({ kind: 'form', date: k });
-    if (target?.dataset.item && !window.matchMedia(COMPACT).matches) return setDialog({ kind: 'item', id: Number(target.dataset.item) });
+    if (target?.dataset.item) return setDialog({ kind: 'item', id: Number(target.dataset.item) });
     setDay(k === today ? null : k);
     setDialog({ kind: 'day', date: k });
   };
 
+  const legend = (
+    <div className="legend">
+      {TYPE_ORDER.map((t) => (
+        <span key={t} style={{ ['--k' as string]: TYPES[t].color }}>
+          <TypeIcon type={t} size={16} />
+          {TYPES[t].name}
+        </span>
+      ))}
+      {shade && <ShadeScale max={max} />}
+    </div>
+  );
+
   return (
     <section>
-      <h2 className="sr-only">{MONTHS[m]} {y}</h2>
+      <h2 className="sr-only">{phone ? `Week of ${fmtDay(weekStartOf(day))}` : `${MONTHS[m]} ${y}`}</h2>
       <div className="bar2">
         <div className="bar2l">
           <button className="pri" onClick={() => setDialog({ kind: 'form', date: day })}>
@@ -61,63 +73,63 @@ export function CalendarPage() {
         </label>
       </div>
 
-      <div className="legend">
-        {TYPE_ORDER.map((t) => (
-          <span key={t} style={{ ['--k' as string]: TYPES[t].color }}>
-            <TypeIcon type={t} size={16} />
-            {TYPES[t].name}
-          </span>
-        ))}
-        {shade && <ShadeScale max={max} />}
-      </div>
-
-      <div className={`grid${shade ? ' shaded' : ''}`}>
-        {WEEKDAYS_SHORT.map((d) => (
-          <div key={d} className="dow">{d}</div>
-        ))}
-        {days.map((k) => {
-          const d = parseDay(k).getDate();
-          const out = !k.startsWith(mk);
-          const s = sums(txOn(transactions, k));
-          const step = shade && !out && k <= today ? heatStep(s.spent, max) : -2;
-          const its = itemsOn(items, k);
-          const cameIn = s.income + Math.max(0, -s.spent);
-          const moneyLabel = [cameIn ? `${money(cameIn)} in` : '', s.spent > 0 ? `${money(s.spent)} spent` : ''].filter(Boolean).join(', ');
-          return (
-            <div
-              key={k}
-              className={`day${out ? ' out' : ''}${k === today ? ' today' : ''}${k === day && k !== today ? ' sel' : ''}`}
-              style={step >= -1 ? { background: shadeOf(step + 1) } : undefined}
-              onClick={(e) => onDayClick(e, k)}
-            >
-              <button className="dnum" data-day="1" aria-label={`${fmtDay(k)}${k === today ? ', today' : ''}: open day`}>{d}</button>
-              <button className="add" data-add="1" aria-label={`Add to ${fmtDay(k)}`}>
-                <Plus />
-              </button>
-              {its.slice(0, 3).map((i) => (
-                <button
-                  key={i.id}
-                  className={`chip${i.done ? ' done' : ''}${i.color ? ' tinted' : ''}`}
-                  style={{ ['--k' as string]: TYPES[i.type].color, ['--tint' as string]: i.color ?? 'transparent' }}
-                  data-item={i.id}
-                  aria-label={chipLabel(i)}
+      {phone ? (
+        <>
+          <WeekList label={chipLabel} shade={(k, spent) => (shade && k <= today ? shadeOf(heatStep(spent, max) + 1) : undefined)} />
+          {legend}
+        </>
+      ) : (
+        <>
+          {legend}
+          <div className={`grid${shade ? ' shaded' : ''}`}>
+            {WEEKDAYS_SHORT.map((d) => (
+              <div key={d} className="dow">{d}</div>
+            ))}
+            {days.map((k) => {
+              const d = parseDay(k).getDate();
+              const out = !k.startsWith(mk);
+              const s = sums(txOn(transactions, k));
+              const step = shade && !out && k <= today ? heatStep(s.spent, max) : -2;
+              const its = itemsOn(items, k);
+              const cameIn = s.income + Math.max(0, -s.spent);
+              const moneyLabel = [cameIn ? `${money(cameIn)} in` : '', s.spent > 0 ? `${money(s.spent)} spent` : ''].filter(Boolean).join(', ');
+              return (
+                <div
+                  key={k}
+                  className={`day${out ? ' out' : ''}${k === today ? ' today' : ''}${k === day && k !== today ? ' sel' : ''}`}
+                  style={step >= -1 ? { background: shadeOf(step + 1) } : undefined}
+                  onClick={(e) => onDayClick(e, k)}
                 >
-                  <TypeIcon type={i.type} size={15} />
-                  <span className="ct">{i.title}</span>
-                  {i.type !== 'bill' && initials(i.who) && <b className="cwho" aria-hidden="true">{initials(i.who)}</b>}
-                </button>
-              ))}
-              {its.length > 3 && <button className="more" data-day="1">+{its.length - 3} more</button>}
-              {(cameIn > 0 || s.spent > 0) && (
-                <button className="money" data-day="1" aria-label={`${fmtDay(k)}: ${moneyLabel}`}>
-                  <span className="inc">{cameIn ? `+${money(cameIn)}` : ''}</span>
-                  <span>{s.spent > 0 ? `−${money(s.spent)}` : ''}</span>
-                </button>
-              )}
-            </div>
-          );
-        })}
-      </div>
+                  <button className="dnum" data-day="1" aria-label={`${fmtDay(k)}${k === today ? ', today' : ''}: open day`}>{d}</button>
+                  <button className="add" data-add="1" aria-label={`Add to ${fmtDay(k)}`}>
+                    <Plus />
+                  </button>
+                  {its.slice(0, 3).map((i) => (
+                    <button
+                      key={i.id}
+                      className={`chip${i.done ? ' done' : ''}${i.color ? ' tinted' : ''}`}
+                      style={{ ['--k' as string]: TYPES[i.type].color, ['--tint' as string]: i.color ?? 'transparent' }}
+                      data-item={i.id}
+                      aria-label={chipLabel(i)}
+                    >
+                      <TypeIcon type={i.type} size={15} />
+                      <span className="ct">{i.title}</span>
+                      {i.type !== 'bill' && initials(i.who) && <b className="cwho" aria-hidden="true">{initials(i.who)}</b>}
+                    </button>
+                  ))}
+                  {its.length > 3 && <button className="more" data-day="1">+{its.length - 3} more</button>}
+                  {(cameIn > 0 || s.spent > 0) && (
+                    <button className="money" data-day="1" aria-label={`${fmtDay(k)}: ${moneyLabel}`}>
+                      <span className="inc">{cameIn ? `+${money(cameIn)}` : ''}</span>
+                      <span>{s.spent > 0 ? `−${money(s.spent)}` : ''}</span>
+                    </button>
+                  )}
+                </div>
+              );
+            })}
+          </div>
+        </>
+      )}
       <p className="note">
         Tap a day to see everything on it, tap an item to open it, or use + to add to that day.
         {shade && ' Stronger colour means more spent; days still to come are left plain.'}

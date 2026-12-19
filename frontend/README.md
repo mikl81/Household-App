@@ -28,7 +28,7 @@ src/
   components/            Header, Modal, DialogHost, Toasts, Tooltip, and the parts pages share
                          (Status pills, People, ChoreIcon pictures, TypeIcon, MoneyCell)
   features/
-    calendar/            month grid, day and item pop-ups, add/edit form, colour wheel
+    calendar/            month grid (a week list on phones), day and item pop-ups, add/edit form, colour wheel
     events/              Events page
     chores/              Chores page: filter by person, today first, missed, coming up
     budget/              budget page, bills, editable tables, category pop-up, pie chart, heat map

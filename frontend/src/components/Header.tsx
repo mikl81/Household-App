@@ -1,12 +1,13 @@
 import { useEffect, useRef } from 'react';
 import { useNotifications } from '../features/notifications/useNotifications';
-import { MONTHS, parseDay, relDay } from '../lib/dates';
+import { addDays, MONTHS, parseDay, relDay, weekStartOf } from '../lib/dates';
+import { PHONE, useMedia } from '../lib/useMedia';
 import { useUi } from '../state/ui';
 import { ROUTES, type Route } from '../state/useRoute';
 import { AppMark } from './AppMark';
 
 const LABELS: Record<Route, string> = { home: 'Home', calendar: 'Calendar', events: 'Events', chores: 'Chores', budget: 'Budget' };
-/** Calendar and Budget show a whole month, so their arrows step by month; the other tabs step by day. */
+/** Calendar and Budget show a whole month, so their arrows step by month; the other tabs step by day. On phones the calendar shows a week. */
 const BY_MONTH: Route[] = ['calendar', 'budget'];
 
 /**
@@ -15,15 +16,24 @@ const BY_MONTH: Route[] = ['calendar', 'budget'];
  */
 function DateSelector({ route }: { route: Route }) {
   const { day, today, isToday, setDay, goToday, shiftDay, shiftMonth } = useUi();
-  const byMonth = BY_MONTH.includes(route);
+  const byWeek = useMedia(PHONE) && route === 'calendar';
+  const byMonth = !byWeek && BY_MONTH.includes(route);
   const d = parseDay(day);
-  const step = (n: number) => (byMonth ? shiftMonth(n) : shiftDay(n));
-  const unit = byMonth ? 'month' : 'day';
+  const start = weekStartOf(day);
+  // Another week opens at its Sunday; coming back to this one opens at today.
+  const shiftWeek = (n: number) => {
+    const to = addDays(start, 7 * n);
+    setDay(to === weekStartOf(today) ? null : to);
+  };
+  const step = (n: number) => (byWeek ? shiftWeek(n) : byMonth ? shiftMonth(n) : shiftDay(n));
+  const unit = byWeek ? 'week' : byMonth ? 'month' : 'day';
   const rel = relDay(day, today);
-  const label = byMonth
+  const label = byWeek
+    ? weekLabel(start)
+    : byMonth
     ? `${MONTHS[d.getMonth()]} ${d.getFullYear()}`
     : d.toLocaleDateString('en-US', { weekday: 'short', month: 'short', day: 'numeric' });
-  const kicker = byMonth ? null : /^(Today|Tomorrow|Yesterday)$/.test(rel) ? rel : null;
+  const kicker = byWeek ? (start === weekStartOf(today) ? 'This week' : null) : byMonth ? null : /^(Today|Tomorrow|Yesterday)$/.test(rel) ? rel : null;
 
   return (
     <div className="datesel" role="group" aria-label="Date">
@@ -59,6 +69,14 @@ function DateSelector({ route }: { route: Route }) {
       )}
     </div>
   );
+}
+
+/** "Dec 13 – 19", or "Dec 27 – Jan 2" across two months. */
+function weekLabel(start: string) {
+  const a = parseDay(start);
+  const b = parseDay(addDays(start, 6));
+  const short = (d: Date) => MONTHS[d.getMonth()].slice(0, 3);
+  return `${short(a)} ${a.getDate()} – ${a.getMonth() === b.getMonth() ? '' : `${short(b)} `}${b.getDate()}`;
 }
 
 function Chevron({ dir }: { dir: 'left' | 'right' }) {
