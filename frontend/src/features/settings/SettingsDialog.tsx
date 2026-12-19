@@ -1,12 +1,13 @@
 import { useState, type FormEvent } from 'react';
-import { ACCENTS, applyAccent, applyTheme, getAccent, getTheme, type Theme } from '../../lib/theme';
+import { applyTheme, getTheme, type Theme } from '../../lib/theme';
 import { isFor } from '../../data/selectors';
 import { hasName, useHousehold } from '../../state/household';
+import { useSession } from '../../state/session';
+import { Avatar } from '../../components/People';
 import { addDays, parseDay } from '../../lib/dates';
 import { useUi } from '../../state/ui';
 import { AppIconPicker } from './AppIconPicker';
-import { PushToggle } from '../notifications/PushToggle';
-import { useReminders } from '../notifications/useReminders';
+import { PalettePicker } from './PalettePicker';
 
 const THEMES: { id: Theme; label: string }[] = [
   { id: 'system', label: 'Match device' },
@@ -19,13 +20,24 @@ const clock = (d: Date) => d.toLocaleTimeString('en-US', { hour: 'numeric', minu
 export function SettingsDialog() {
   const { setDialog } = useUi();
   const { sync } = useHousehold();
-  const { showSamples } = useReminders();
+  const { user, signOut } = useSession();
   const [theme, setTheme] = useState(getTheme);
-  const [accent, setAccent] = useState(getAccent);
 
   return (
     <div className="settings">
-      <h2>Settings</h2>
+      <h2 tabIndex={-1} data-autofocus>Settings</h2>
+
+      <section>
+        <h3>Account</h3>
+        <div className="account">
+          <Avatar name={user ?? ''} />
+          <span>
+            {user}
+            <small>Signed in on this device</small>
+          </span>
+          <button onClick={signOut}>Sign out</button>
+        </div>
+      </section>
 
       <section>
         <h3>Look</h3>
@@ -43,26 +55,7 @@ export function SettingsDialog() {
             </button>
           ))}
         </div>
-        <fieldset className="swatches">
-          <legend>Primary colour</legend>
-          {ACCENTS.map((a) => (
-            <label key={a.id}>
-              <input
-                type="radio"
-                name="accent"
-                value={a.id}
-                checked={accent === a.id}
-                onChange={() => {
-                  applyAccent(a.id);
-                  setAccent(a.id);
-                }}
-              />
-              <i style={{ background: a.color }} aria-hidden="true" />
-              {a.label}
-              {a.id === 'mint' && <small>Default</small>}
-            </label>
-          ))}
-        </fieldset>
+        <PalettePicker />
       </section>
 
       <Members />
@@ -70,19 +63,6 @@ export function SettingsDialog() {
       <section>
         <h3>Home Screen icon</h3>
         <AppIconPicker />
-      </section>
-
-      <section>
-        <h3>Reminders</h3>
-        <PushToggle />
-        <button
-          onClick={() => {
-            setDialog(null);
-            showSamples();
-          }}
-        >
-          Show sample pop-up reminders
-        </button>
       </section>
 
       <section>
@@ -103,7 +83,7 @@ export function SettingsDialog() {
 /** Who lives here. Names fill the Who list on new items and the per-person chore views. */
 function Members() {
   const { members, items, addMember, removeMember } = useHousehold();
-  const { today } = useUi();
+  const { today, toast } = useUi();
   const weekStart = addDays(today, -parseDay(today).getDay());
   const weekEnd = addDays(weekStart, 6);
   const [name, setName] = useState('');
@@ -136,7 +116,16 @@ function Members() {
                   {m}
                   <small>{open ? `${open} chore${open > 1 ? 's' : ''} this week` : 'No chores this week'}</small>
                 </span>
-                <button className="ghost" onClick={() => removeMember(m)} aria-label={`Remove ${m} from the household`}>Remove</button>
+                <button
+                  className="ghost"
+                  onClick={() => {
+                    removeMember(m);
+                    toast({ type: 'chore', label: 'Household', title: `Removed ${m}`, body: 'Their past items stay on the calendar.', undo: () => addMember(m) });
+                  }}
+                  aria-label={`Remove ${m} from the household`}
+                >
+                  Remove
+                </button>
               </li>
             );
           })}
@@ -146,10 +135,19 @@ function Members() {
       )}
       <form className="addmember" onSubmit={add} noValidate>
         <label className="sr-only" htmlFor="new-member">New member's name</label>
-        <input id="new-member" value={name} onChange={(e) => setName(e.target.value)} placeholder="Name" maxLength={24} autoComplete="off" />
+        <input
+          id="new-member"
+          value={name}
+          onChange={(e) => setName(e.target.value)}
+          placeholder="Name"
+          maxLength={24}
+          autoComplete="off"
+          aria-invalid={!!error}
+          aria-describedby={error ? 'new-member-err' : undefined}
+        />
         <button type="submit">Add member</button>
       </form>
-      <p className="err" role="alert">{error}</p>
+      <p className="err" id="new-member-err" role="alert">{error}</p>
       <p className="note" style={{ margin: 0 }}>Removing someone keeps their past items on the calendar.</p>
     </section>
   );

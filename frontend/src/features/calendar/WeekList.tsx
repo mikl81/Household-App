@@ -1,4 +1,4 @@
-import { useEffect, useRef } from 'react';
+import { Fragment, useEffect, useRef } from 'react';
 import { Avatar } from '../../components/People';
 import { TypeIcon } from '../../components/TypeIcon';
 import { TYPES } from '../../data/constants';
@@ -8,16 +8,20 @@ import { fmtDay, parseDay, range, relDay, weekStartOf, type DayKey } from '../..
 import { money } from '../../lib/money';
 import { useHousehold } from '../../state/household';
 import { useUi } from '../../state/ui';
+import { reasonFor, type Attention, type Reason } from '../../state/useAttention';
+import { AttentionBanner, AttentionMark } from './AttentionBanner';
 
 interface Props {
-  /** The spoken name of an item: title, type, time, who and done. */
-  label: (i: Item) => string;
+  /** What the Calendar tab's number counts. */
+  attention: Attention;
+  /** The spoken name of an item: title, type, time, who, done and why it is flagged. */
+  label: (i: Item, reason?: Reason) => string;
   /** The spending shade behind a day, when shading is on. */
   shade: (k: DayKey, spent: number) => string | undefined;
 }
 
 /** The phone calendar: one week, Sunday to Saturday, as a list of days with every item written out. */
-export function WeekList({ label, shade }: Props) {
+export function WeekList({ attention, label, shade }: Props) {
   const { items, transactions } = useHousehold();
   const { day, today, setDialog } = useUi();
   const dayRef = useRef<HTMLLIElement>(null);
@@ -50,8 +54,12 @@ export function WeekList({ label, shade }: Props) {
         const cameIn = s.income + Math.max(0, -s.spent);
         const d = parseDay(k);
         const near = Math.abs(d.getTime() - parseDay(today).getTime()) < 1.5 * 864e5 ? relDay(k, today) : '';
+        // The list opens at the chosen day, so the banner sits right above that day to be seen first.
+        const banner = k === day && attention.count > 0;
         return (
-          <li key={k} ref={k === day ? dayRef : undefined} className={`wday${k === today ? ' today' : ''}${k < today ? ' past' : ''}`} style={{ background: shade(k, s.spent) }}>
+          <Fragment key={k}>
+          {banner && <li ref={dayRef} className="wattn"><AttentionBanner attention={attention} /></li>}
+          <li ref={k === day && !banner ? dayRef : undefined} className={`wday${k === today ? ' today' : ''}${k < today ? ' past' : ''}`} style={{ background: shade(k, s.spent) }}>
             <div className="whead">
               <button className="wopen" onClick={() => setDialog({ kind: 'day', date: k })} aria-label={`${fmtDay(k)}${k === today ? ', today' : ''}: open day${cameIn ? `, ${money(cameIn)} in` : ''}${s.spent > 0 ? `, ${money(s.spent)} spent` : ''}`}>
                 <b className="wnum">{d.getDate()}</b>
@@ -70,26 +78,31 @@ export function WeekList({ label, shade }: Props) {
                 </svg>
               </button>
             </div>
-            {its.map((i) => (
+            {its.map((i) => {
+              const reason = reasonFor(attention, i.id);
+              return (
               <button
                 key={i.id}
-                className={`witem${i.done ? ' done' : ''}`}
+                className={`witem${i.done ? ' done' : ''}${reason ? ' flagged' : ''}`}
                 style={{ ['--k' as string]: i.color ?? TYPES[i.type].color }}
                 onClick={() => setDialog({ kind: 'item', id: i.id })}
-                aria-label={label(i)}
+                aria-label={label(i, reason)}
               >
                 <span className="pic"><TypeIcon type={i.type} size={20} /></span>
                 <span className="wtext">
                   <b>{i.title}</b>
-                  <small>{i.type === 'bill' ? `${money(i.amount ?? 0)} ${i.done ? 'paid' : 'due'}` : i.time || 'Any time'}</small>
+                  <small>{reason && <em>{reason} · </em>}{i.type === 'bill' ? `${money(i.amount ?? 0)} ${i.done ? 'paid' : 'due'}` : i.time || 'Any time'}</small>
                 </span>
                 {i.type !== 'bill' && (
                   <span className="wwho">{splitWho(i.who).map((n) => <Avatar key={n} name={n} />)}</span>
                 )}
+                {reason && <AttentionMark />}
               </button>
-            ))}
+              );
+            })}
             {!its.length && <p className="wnone">Nothing planned</p>}
           </li>
+          </Fragment>
         );
       })}
     </ul>

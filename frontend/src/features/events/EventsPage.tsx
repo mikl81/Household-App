@@ -1,4 +1,5 @@
 import { People } from '../../components/People';
+import { StatusPill } from '../../components/Status';
 import { TypeIcon } from '../../components/TypeIcon';
 import { itemColor, TYPES } from '../../data/constants';
 import { byDateTime } from '../../data/selectors';
@@ -6,6 +7,7 @@ import type { Item } from '../../data/types';
 import { addDays, dayHead, fmtDay, hm, nearDay, range, shortDay, spanTitle, to24, weekStartOf } from '../../lib/dates';
 import { useHousehold } from '../../state/household';
 import { useUi } from '../../state/ui';
+import { reasonFor, useAttention } from '../../state/useAttention';
 
 const SPAN = 14;
 const plural = (n: number, word: string) => `${n} ${word}${n === 1 ? '' : 's'}`;
@@ -79,6 +81,7 @@ export function EventsPage() {
               <span>
                 <small>{nextHead.main}{next.time && `, ${next.time}`}</small>
                 <b>{next.title}</b>
+                <SoonPill i={next} />
                 {next.where && <small>{next.where}</small>}
                 <People who={next.who} />
               </span>
@@ -119,6 +122,12 @@ export function EventsPage() {
   );
 }
 
+/** Says which event the number on the Events tab is counting. */
+function SoonPill({ i }: { i: Item }) {
+  const reason = reasonFor(useAttention().events, i.id);
+  return reason ? <StatusPill small status={{ tone: 'warn', glyph: 'clock', text: reason }} /> : null;
+}
+
 /** The whole card opens the event; editing is one tap further in. */
 function EventCard({ i }: { i: Item }) {
   const { setDialog } = useUi();
@@ -128,6 +137,7 @@ function EventCard({ i }: { i: Item }) {
       <time>{i.time || 'All day'}</time>
       <span className="etext">
         <b>{i.title}</b>
+        <SoonPill i={i} />
         {i.where && <small>{i.where}</small>}
         <People who={i.who} />
       </span>

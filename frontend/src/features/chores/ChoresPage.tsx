@@ -3,14 +3,13 @@ import { ChoreIcon, pictureOf } from '../../components/ChoreIcon';
 import { Avatar, People } from '../../components/People';
 import { Glyph, isLate, StatusPill, statusOf } from '../../components/Status';
 import { itemColor } from '../../data/constants';
-import { byDateTime, householdPeople, isFor, splitWho } from '../../data/selectors';
+import { byDateTime, householdPeople, isFor, OVERDUE_CHORE_DAYS, splitWho } from '../../data/selectors';
 import type { Item } from '../../data/types';
 import { addDays, dayHead, hm, monthDay, range, relDay, shortDay, spanTitle, weekStartOf, type DayKey } from '../../lib/dates';
 import { useHousehold } from '../../state/household';
 import { useUi } from '../../state/ui';
 import { keepFocus, useHeldTicks } from '../../state/useHeldTicks';
 
-const MISSED_DAYS = 14;
 /** The tile for chores with no name on them. */
 const ANYONE = 'Anyone';
 
@@ -101,7 +100,7 @@ export function ChoresPage() {
   const later = chores.filter((i) => i.date > day && i.date <= addDays(day, 14));
   const shownLater = later.filter((i) => i.date <= days[span - 1]);
   const missed = chores.filter(
-    (i) => (!i.done || held.has(i.id)) && i.date < today && i.date >= addDays(today, -MISSED_DAYS) && (i.date < day || i.date > days[span - 1]),
+    (i) => (!i.done || held.has(i.id)) && i.date < today && i.date >= addDays(today, -OVERDUE_CHORE_DAYS) && (i.date < day || i.date > days[span - 1]),
   );
 
   const whose = person && person !== ANYONE ? ` for ${person}` : person ? ' for anyone to do' : '';

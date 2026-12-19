@@ -35,7 +35,7 @@ Three things matter equally, and a calendar, a budget app and a chore chart used
 - Used day to day on a shared iPad (glanced at from across a room, tapped by adults and children), on personal phones, and on a PC.
 - Hosted on one household PC with Docker Compose (nginx, FastAPI, ARQ worker, PostgreSQL, Redis), served over HTTPS through Tailscale. See `HOSTING.md`.
 - Inputs: pictures of bank statements and transaction screenshots, which become budget transactions.
-- Reminders: in-app pop-ups, a notification bell, and web push on an iPad with the app installed (iPadOS 16.4+).
+- What needs attention shows as a count on the Calendar, Events, Chores and Budget tabs. There are no pop-up reminders, bell or push notifications.
 
 ## Capabilities and Constraints
 
@@ -44,7 +44,7 @@ Three things matter equally, and a calendar, a budget app and a chore chart used
 - Item types: event, task, errand, chore and bill due. Items can be added, edited, coloured, deleted and checked off (tasks, errands and chores), and each opens in a detail pop-up.
 - Events page (what's coming up), Chores page (progress by person, check-offs), and Budget page (spreadsheet-style editable tables, spending-by-category pie chart, daily spending heat map, upcoming bills).
 - Statement upload, which is still simulated in the front end.
-- Notifications panel, pop-up reminders and web push.
+- A count on each tab of what needs attention there: late or missed chores, tasks and errands, bills due or past due, a month over budget, and events about to start. The Calendar lists what its count is made of and marks the same items in red.
 
 **Constraints:**
 - **Works on phone, PC and iPad.** Every surface has to work well on all three. None of them is an afterthought.
@@ -55,8 +55,8 @@ Three things matter equally, and a calendar, a budget app and a chore chart used
 - All data changes go through the store in `frontend/src/state/household.tsx`, which is where the backend API will be connected.
 
 **Undecided / not built yet:**
-- Google sign-in and accounts, including whether children get their own logins.
-- Real statement reading, push delivery and its subscription endpoint, and row-level security.
+- Real accounts (the sign-in screen is a front-end stand-in that accepts any password), Google sign-in, and whether children get their own logins.
+- Real statement reading and row-level security.
 - Whether children can see the budget.
 
 ## Brand Commitments

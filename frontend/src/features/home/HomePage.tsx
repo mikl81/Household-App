@@ -1,6 +1,6 @@
 import type { CSSProperties, ReactNode } from 'react';
 import { isCheckable, itemColor } from '../../data/constants';
-import { billsToCome, budgetsIn, byDateTime, householdPeople, isFor, OVERDUE_BILL_DAYS, spentByCategory } from '../../data/selectors';
+import { billsToCome, budgetsIn, byDateTime, householdPeople, isFor, OVERDUE_BILL_DAYS, OVERDUE_CHORE_DAYS, spentByCategory } from '../../data/selectors';
 import type { Item } from '../../data/types';
 import { addDays, hm, monthKey, parseDay, relDay, shortDay, to24 } from '../../lib/dates';
 import { money } from '../../lib/money';
@@ -25,8 +25,6 @@ const STATUS_ICONS = {
 type StatusIcon = keyof typeof STATUS_ICONS;
 
 const PERSON_COLORS = ['var(--c1)', 'var(--c2)', 'var(--c5)', 'var(--c7)', 'var(--c6)', 'var(--c4)'];
-/** Missed chores older than this stop counting against the household. */
-const OVERDUE_CHORE_DAYS = 14;
 const BILLS_AHEAD_DAYS = 14;
 
 const plural = (n: number, word: string) => `${n} ${word}${n === 1 ? '' : 's'}`;
@@ -77,6 +75,81 @@ function Freshness({ now }: { now: Date }) {
       </p>
       {sync.online && <button onClick={sync.refresh}>Try again</button>}
     </div>
+  );
+}
+
+/** One person's chores this week plus anything they missed, overdue first, each tickable and openable. */
+function ChoreList({ list, today }: { list: Item[]; today: string }) {
+  const setDone = useSetDone();
+  const { setDialog } = useUi();
+  if (!list.length) return <p className="dmeta">No chores this week.</p>;
+  const when = (i: Item) =>
+    !i.done && i.date < today ? `Overdue · ${shortDay(i.date)}` : i.date === today ? 'Today' : i.date === addDays(today, 1) ? 'Tomorrow' : shortDay(i.date);
+  return (
+    <ul className="dchecks dplist">
+      {list.map((i) => (
+        <li key={i.id} className={i.done ? 'done' : i.date < today ? 'late' : ''}>
+          <label className="mcheck"><input type="checkbox" checked={i.done} onChange={(e) => setDone(i.id, e.target.checked)} aria-label={`Done: ${i.title}`} /></label>
+          <button onClick={() => setDialog({ kind: 'item', id: i.id })}>
+            <b>{i.time ? `${i.time} · ` : ''}{i.title}</b>
+            <span>{when(i)}</span>
+          </button>
+        </li>
+      ))}
+    </ul>
+  );
+}
+
+/** Name, count, progress bar and overdue note: the face of a person's card. */
+function PersonFace({ p, d, total, behind }: { p: string; d: number; total: number; behind: number }) {
+  return (
+    <>
+      <b>
+        {p}
+        <span>{total ? `${d}/${total}` : 'None'}</span>
+      </b>
+      {total ? (
+        <span className="dbar" role="img" aria-label={`${p}: ${d} of ${total} done this week`}>
+          <i style={{ width: `${(d / total) * 100}%` }} />
+        </span>
+      ) : (
+        <span className="dnone">No chores this week</span>
+      )}
+      {behind > 0 && <span className="dlate">{behind} overdue</span>}
+    </>
+  );
+}
+
+/** Each person's card opens a pop-up card with their chores, so a child can find and tick their own. */
+function PeopleChores({ people, week, overdue, today }: { people: string[]; week: Item[]; overdue: Item[]; today: string }) {
+  const listFor = (p: string) => {
+    const late = overdue.filter((i) => isFor(i, p));
+    const ids = new Set(late.map((i) => i.id));
+    return [...late, ...week.filter((i) => isFor(i, p) && !ids.has(i.id)).sort(byDateTime)];
+  };
+  return (
+    <ul className="dpeople">
+      {people.map((p, n) => {
+        const mine = week.filter((i) => isFor(i, p));
+        const k = { '--k': PERSON_COLORS[n % PERSON_COLORS.length] } as CSSProperties;
+        const popId = `dpop-${n}`;
+        return (
+          <li key={p} style={k}>
+            <button className="dptile" popoverTarget={popId}>
+              <PersonFace p={p} d={mine.filter((i) => i.done).length} total={mine.length} behind={overdue.filter((i) => isFor(i, p)).length} />
+            </button>
+            <div className="dpop" id={popId} popover="auto" style={k}>
+              <div className="dpophead">
+                <h4><i aria-hidden="true" />{p}'s chores</h4>
+                <button className="ghost" popoverTarget={popId} popoverTargetAction="hide">Close</button>
+              </div>
+              <ChoreList list={listFor(p)} today={today} />
+              <a className="dpopall" href="#chores">Open the Chores tab</a>
+            </div>
+          </li>
+        );
+      })}
+    </ul>
   );
 }
 
@@ -264,7 +337,7 @@ export function HomePage() {
             <ul className="dchecks">
               {bills.slice(0, 4).map((b) => (
                 <li key={b.id} className={b.date <= addDays(today, 1) ? 'soon' : ''}>
-                  <input type="checkbox" checked={b.done} onChange={(e) => setDone(b.id, e.target.checked)} aria-label={`Paid: ${b.title}, ${money(b.amount ?? 0)}`} />
+                  <label className="mcheck"><input type="checkbox" checked={b.done} onChange={(e) => setDone(b.id, e.target.checked)} aria-label={`Paid: ${b.title}, ${money(b.amount ?? 0)}`} /></label>
                   <button onClick={open(b.id)}>
                     <b>{b.title} · {money(b.amount ?? 0)}</b>
                     <span>{billWhen(b)}</span>
@@ -289,29 +362,7 @@ export function HomePage() {
           note={week.length ? 'done this week' : 'chores this week'}
         >
           {people.length ? (
-            <ul className="dpeople">
-              {people.map((p, n) => {
-                const mine = week.filter((i) => isFor(i, p));
-                const d = mine.filter((i) => i.done).length;
-                const behind = overdue.filter((i) => isFor(i, p)).length;
-                return (
-                  <li key={p} style={{ '--k': PERSON_COLORS[n % PERSON_COLORS.length] } as CSSProperties}>
-                    <b>
-                      {p}
-                      <span>{mine.length ? `${d}/${mine.length}` : 'None'}</span>
-                    </b>
-                    {mine.length ? (
-                      <div className="dbar" role="img" aria-label={`${p}: ${d} of ${mine.length} done this week`}>
-                        <i style={{ width: `${(d / mine.length) * 100}%` }} />
-                      </div>
-                    ) : (
-                      <p className="dnone">No chores this week</p>
-                    )}
-                    {behind > 0 && <p className="dlate">{behind} overdue</p>}
-                  </li>
-                );
-              })}
-            </ul>
+            <PeopleChores people={people} week={week} overdue={overdue} today={today} />
           ) : (
             <p className="dmeta">
               No one has any chores yet. <a href="#chores">Add a chore</a>
@@ -339,7 +390,7 @@ export function HomePage() {
                 return (
                   <li key={i.id} className={i.done ? 'done' : lateNow ? 'late' : isPast(i) ? 'past' : ''} style={{ '--k': itemColor(i) } as CSSProperties}>
                     {isCheckable(i) ? (
-                      <input type="checkbox" checked={i.done} onChange={(e) => setDone(i.id, e.target.checked)} aria-label={`Done: ${i.title}`} />
+                      <label className="mcheck"><input type="checkbox" checked={i.done} onChange={(e) => setDone(i.id, e.target.checked)} aria-label={`Done: ${i.title}`} /></label>
                     ) : (
                       <i aria-hidden="true" />
                     )}

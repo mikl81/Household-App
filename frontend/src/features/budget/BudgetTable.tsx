@@ -48,7 +48,7 @@ export function BudgetTable({ spent }: { spent: Record<Category, number> }) {
                 <th role="rowheader" scope="row">
                   <button className="catname" onClick={() => setDialog({ kind: 'category', name: c })} aria-label={`${c}: rename or remove`}>
                     <span className="tag" style={{ ['--k' as string]: categoryColor(c, categories), color: 'var(--ink)' }}>{c}</span>
-                    <span className="bar"><i className={left < 0 ? 'over' : ''} style={{ width: `${pct}%` }} /></span>
+                    <span className="bar"><i className={left < 0 ? 'over' : ''} style={{ width: `${pct}%`, ['--k' as string]: categoryColor(c, categories) }} /></span>
                   </button>
                 </th>
                 <td role="cell"><MoneyCell cents={b} label={`${c} budget`} onCommit={(v) => change(c, v)} /></td>

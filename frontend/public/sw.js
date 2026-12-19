@@ -1,6 +1,6 @@
-/* Household service worker: offline app shell + web push.
+/* Household service worker: offline app shell.
    Bump VERSION when this file changes so old caches are cleared. */
-const VERSION = 'v1';
+const VERSION = 'v3';
 const SHELL = `household-shell-${VERSION}`;
 const RUNTIME = `household-runtime-${VERSION}`;
 const SHELL_FILES = ['./', './index.html', './manifest.webmanifest', './icons/icon-192.png', './icons/apple-touch-icon.png'];
@@ -56,33 +56,4 @@ self.addEventListener('fetch', (event) => {
       ),
     );
   }
-});
-
-// Web push from the backend worker (bill due, event reminder, chore turn).
-// Payload: { title, body, type: 'bill'|'event'|'chore', itemId, url }
-self.addEventListener('push', (event) => {
-  let data = {};
-  try { data = event.data ? event.data.json() : {}; } catch { data = { body: event.data && event.data.text() }; }
-  const title = data.title || 'Household';
-  event.waitUntil(
-    self.registration.showNotification(title, {
-      body: data.body || '',
-      icon: './icons/icon-192.png',
-      badge: './icons/icon-192.png',
-      tag: data.itemId ? `item-${data.itemId}` : data.type,
-      data: { url: data.url || (data.itemId ? `./?item=${encodeURIComponent(data.itemId)}#calendar` : './#calendar') },
-    }),
-  );
-});
-
-self.addEventListener('notificationclick', (event) => {
-  event.notification.close();
-  const target = new URL(event.notification.data?.url || './', self.registration.scope).href;
-  event.waitUntil(
-    self.clients.matchAll({ type: 'window', includeUncontrolled: true }).then((wins) => {
-      const win = wins.find((w) => w.url.startsWith(self.registration.scope));
-      if (win) return win.focus().then((w) => w.navigate(target));
-      return self.clients.openWindow(target);
-    }),
-  );
 });

@@ -19,8 +19,6 @@ export interface Toast {
   label?: string;
   title: string;
   body: string;
-  /** An item the toast acts on (Done, Snooze, View). */
-  itemId?: number;
   /** Puts back what the toast reports, such as a deleted item. */
   undo?: () => void;
   /** Ticks in a row share one toast, which counts them and undoes the last. */
@@ -29,8 +27,6 @@ export interface Toast {
 
 /** How long a toast offers Undo. Lists keep a ticked row in place for as long. */
 export const UNDO_MS = 9000;
-/** A reminder steps aside after this; the item stays under the bell. */
-const REMINDER_MS = 20_000;
 const MAX_TOASTS = 2;
 
 function useUiState() {
@@ -49,7 +45,6 @@ function useUiState() {
   const [shadeSpending, setShadeSpending] = useState(false);
   // An open form with unsaved typing registers here, so a stray tap outside it can't throw the typing away.
   const formDirty = useRef(false);
-  const [panelOpen, setPanelOpen] = useState(false);
   const [toasts, setToasts] = useState<Toast[]>([]);
   const nextKey = useRef(1);
 
@@ -63,7 +58,7 @@ function useUiState() {
         const next = last ? { ...t, key, ticks: n, title: `${n} things ticked off`, body: `Last one: ${t.title}.` } : { ...t, key };
         return [...list.filter((x) => x !== last), next].slice(-MAX_TOASTS);
       });
-      setTimeout(() => dismissToast(key), t.itemId ? REMINDER_MS : t.undo ? UNDO_MS : 4000);
+      setTimeout(() => dismissToast(key), t.undo ? UNDO_MS : 4000);
     },
     [dismissToast],
   );
@@ -79,8 +74,8 @@ function useUiState() {
   );
 
   return useMemo(
-    () => ({ dialog, setDialog, now, today, day, isToday: day === today, setDay, goToday, shiftDay, month, shiftMonth, shadeSpending, setShadeSpending, formDirty, panelOpen, setPanelOpen, toasts, toast, dismissToast }),
-    [dialog, now, today, day, setDay, goToday, shiftDay, month, shiftMonth, shadeSpending, panelOpen, toasts, toast, dismissToast],
+    () => ({ dialog, setDialog, now, today, day, isToday: day === today, setDay, goToday, shiftDay, month, shiftMonth, shadeSpending, setShadeSpending, formDirty, toasts, toast, dismissToast }),
+    [dialog, now, today, day, setDay, goToday, shiftDay, month, shiftMonth, shadeSpending, toasts, toast, dismissToast],
   );
 }
 

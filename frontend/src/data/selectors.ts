@@ -37,6 +37,8 @@ export function budgetsIn(plan: BudgetPlan, mk: string): Budgets {
   );
 }
 
+/** Missed chores older than this stop counting against the household. */
+export const OVERDUE_CHORE_DAYS = 14;
 /** Unpaid bills older than this stop being listed as past due. */
 export const OVERDUE_BILL_DAYS = 30;
 

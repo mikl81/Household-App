@@ -14,8 +14,8 @@ export function InstallHint() {
         <path d="M6 11H5a1 1 0 0 0-1 1v8a1 1 0 0 0 1 1h14a1 1 0 0 0 1-1v-8a1 1 0 0 0-1-1h-1" />
       </svg>
       <p>
-        <strong>Install Household on this iPad.</strong> Tap the Share button in Safari, then <b>Add to Home Screen</b>. It opens full screen and can send
-        bill and chore reminders.
+        <strong>Install Household on this iPad.</strong> Tap the Share button in Safari, then <b>Add to Home Screen</b>. It then opens full screen,
+        with its own icon.
       </p>
       <button
         className="ghost"

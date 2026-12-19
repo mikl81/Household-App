@@ -5,6 +5,7 @@ import { addDays, hm, shortDay } from '../../lib/dates';
 import { money2 } from '../../lib/money';
 import { useHousehold } from '../../state/household';
 import { useUi } from '../../state/ui';
+import { reasonFor, useAttention } from '../../state/useAttention';
 import { keepFocus, useHeldTicks } from '../../state/useHeldTicks';
 
 const AHEAD = 5;
@@ -14,6 +15,7 @@ export function BillsCard() {
   const { items, transactions } = useHousehold();
   const { today, now, setDialog } = useUi();
   const { held, tick } = useHeldTicks();
+  const attention = useAttention().budget;
   const bills = items
     .filter((i) => i.type === 'bill' && (!i.done || held.has(i.id)) && i.date >= addDays(today, -OVERDUE_BILL_DAYS))
     .sort(byDateTime);
@@ -37,7 +39,10 @@ export function BillsCard() {
                 <b>{b.title}</b>
                 <strong>{money2(b.amount ?? 0)}</strong>
                 <small>{[shortDay(b.date), b.category].filter(Boolean).join(' · ')}</small>
-                {looksPaid(b) ? (
+                {looksPaid(b) && reasonFor(attention, b.id) ? (
+                  // Still in the tab's count until it is ticked, so it says so.
+                  <StatusPill small status={{ ...statusOf(b, today, hm(now)), text: `${reasonFor(attention, b.id)} · payment found` }} />
+                ) : looksPaid(b) ? (
                   <StatusPill small status={{ tone: 'ok', glyph: 'check', text: 'Payment found' }} />
                 ) : (b.done || b.date <= addDays(today, 1)) && <StatusPill small status={statusOf(b, today, hm(now))} />}
               </button>
