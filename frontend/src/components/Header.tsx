@@ -1,10 +1,11 @@
 import { useEffect, useRef } from 'react';
-import { useNotifications } from '../features/notifications/useNotifications';
 import { addDays, MONTHS, parseDay, relDay, shortDay, weekStartOf } from '../lib/dates';
 import { PHONE, useMedia } from '../lib/useMedia';
+import { useAttention } from '../state/useAttention';
 import { useUi } from '../state/ui';
 import { ROUTES, type Route } from '../state/useRoute';
 import { AppMark } from './AppMark';
+import { PullToRefresh } from './PullToRefresh';
 
 const LABELS: Record<Route, string> = { home: 'Home', calendar: 'Calendar', events: 'Events', chores: 'Chores', budget: 'Budget' };
 /** Calendar and Budget show a whole month, so their arrows step by month; the other tabs step by day. On phones the calendar shows a week. */
@@ -102,8 +103,8 @@ function Chevron({ dir }: { dir: 'left' | 'right' }) {
 }
 
 export function Header({ route }: { route: Route }) {
-  const { setDialog, setPanelOpen } = useUi();
-  const count = useNotifications().reduce((n, g) => n + g.items.length, 0);
+  const { setDialog } = useUi();
+  const attention = useAttention();
   const ref = useRef<HTMLElement>(null);
 
   // styles.css keeps focus and anchors clear of the pinned header with this height.
@@ -119,6 +120,7 @@ export function Header({ route }: { route: Route }) {
 
   return (
     <header ref={ref}>
+      <PullToRefresh />
       <div className="wrap">
         <h1>
           <a href="#home" className="brand">
@@ -128,11 +130,20 @@ export function Header({ route }: { route: Route }) {
         </h1>
         {route === 'home' ? <TodayLabel /> : <DateSelector route={route} />}
         <nav aria-label="Sections">
-          {ROUTES.map((r) => (
-            <a key={r} href={`#${r}`} aria-current={r === route ? 'page' : undefined}>
-              {LABELS[r]}
-            </a>
-          ))}
+          {ROUTES.map((r) => {
+            const a = attention[r];
+            return (
+              <a key={r} href={`#${r}`} aria-current={r === route ? 'page' : undefined} title={a?.count ? a.why : undefined}>
+                {LABELS[r]}
+                {!!a?.count && (
+                  <>
+                    <b className="mark" aria-hidden="true">{a.count > 9 ? '9+' : a.count}</b>
+                    <span className="sr-only">, needs attention: {a.why}</span>
+                  </>
+                )}
+              </a>
+            );
+          })}
         </nav>
         <div className="hbtns">
           <button className="icon" aria-label="Settings" onClick={() => setDialog({ kind: 'settings' })}>
@@ -140,13 +151,6 @@ export function Header({ route }: { route: Route }) {
               <circle cx="12" cy="12" r="3" />
               <path d="M19.4 15a1.7 1.7 0 0 0 .3 1.8l.1.1a2 2 0 1 1-2.8 2.8l-.1-.1a1.7 1.7 0 0 0-1.8-.3 1.7 1.7 0 0 0-1 1.5V21a2 2 0 1 1-4 0v-.1a1.7 1.7 0 0 0-1.1-1.5 1.7 1.7 0 0 0-1.8.3l-.1.1a2 2 0 1 1-2.8-2.8l.1-.1a1.7 1.7 0 0 0 .3-1.8 1.7 1.7 0 0 0-1.5-1H3a2 2 0 1 1 0-4h.1a1.7 1.7 0 0 0 1.5-1.1 1.7 1.7 0 0 0-.3-1.8l-.1-.1a2 2 0 1 1 2.8-2.8l.1.1a1.7 1.7 0 0 0 1.8.3H9a1.7 1.7 0 0 0 1-1.5V3a2 2 0 1 1 4 0v.1a1.7 1.7 0 0 0 1 1.5 1.7 1.7 0 0 0 1.8-.3l.1-.1a2 2 0 1 1 2.8 2.8l-.1.1a1.7 1.7 0 0 0-.3 1.8V9a1.7 1.7 0 0 0 1.5 1H21a2 2 0 1 1 0 4h-.1a1.7 1.7 0 0 0-1.5 1z" />
             </svg>
-          </button>
-          <button className="icon bell" aria-label={`Notifications, ${count} upcoming`} onClick={() => setPanelOpen(true)}>
-            <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" aria-hidden="true">
-              <path d="M6 8a6 6 0 0 1 12 0c0 7 3 9 3 9H3s3-2 3-9" />
-              <path d="M10.3 21a1.9 1.9 0 0 0 3.4 0" />
-            </svg>
-            <b>{count}</b>
           </button>
         </div>
       </div>

@@ -48,7 +48,7 @@ expected. Check everything else is running with `docker compose ps`.
 
 ## 4. Turn on HTTPS with Tailscale
 
-The iPad only installs the app and allows notifications over HTTPS.
+The iPad only installs the app properly over HTTPS.
 
 1. In the [Tailscale admin console → DNS](https://login.tailscale.com/admin/dns),
    make sure **MagicDNS** is on and click **Enable HTTPS**.
@@ -67,8 +67,7 @@ The iPad only installs the app and allows notifications over HTTPS.
 
 1. Install Tailscale on the iPad and sign in with the same account.
 2. Open the `https://…ts.net` address in **Safari**.
-3. Tap **Share → Add to Home Screen**. Open it from the Home Screen icon, then
-   turn on notifications inside the app.
+3. Tap **Share → Add to Home Screen**. Open it from the Home Screen icon.
 
 To give another family member access, invite them to your tailnet from the
 Tailscale admin console (or share just this machine with them).

@@ -68,8 +68,9 @@ nav a[aria-current=page]{background:var(--ink);color:var(--bg)}
 .seg button{border:0;background:transparent;min-height:38px;border-radius:9px}
 .seg button[aria-pressed=true]{background:var(--ink);color:var(--bg)}
 header button{border-color:currentColor;background:transparent;color:inherit}
-.bell{position:relative}
-.bell b{position:absolute;top:-6px;right:-6px;background:#c3292a;color:#fff;border-radius:99px;font-size:12px;min-width:20px;height:20px;display:grid;place-items:center;padding:0 5px}
+/* how many things on a tab need attention. It sits on the corner, so a count coming or going never moves the tabs. */
+nav a{position:relative}
+.mark{position:absolute;top:-3px;right:-2px;min-width:18px;height:18px;padding:0 4px;border-radius:99px;display:grid;place-items:center;background:#c3292a;color:#fff;font:700 12px/1 Inter,sans-serif;font-variant-numeric:tabular-nums}
 .note{font-size:13px;color:var(--mute);margin:10px 0 0}
 
 /* calendar */
@@ -450,14 +451,6 @@ dt{color:var(--mute)}dd{margin:0}
 .pbar{height:8px;border-radius:4px;background:var(--soft);overflow:hidden;margin:12px 0}
 .pbar i{display:block;height:100%;width:0;background:var(--ink);transition:width .2s}
 
-.panel{position:fixed;top:0;right:0;bottom:0;width:min(400px,100%);background:var(--panel);border-left:1px solid var(--line);z-index:15;transform:translateX(100%);transition:transform .2s;display:flex;flex-direction:column}
-.panel.on{transform:none}
-.panel h2{font-size:24px;margin-right:auto}
-.nlist{list-style:none;margin:0;padding:0 16px;overflow:auto;flex:1}
-.nlist li{padding:12px 0;border-bottom:1px solid var(--line)}
-.nlist h3{font-family:inherit;margin:0 0 6px;font-size:13px;color:var(--mute);font-weight:600}
-.nlist button.it{border:0;background:none;text-align:left;padding:0;min-height:0;font-weight:600;display:block;width:100%}
-.nlist small{color:var(--mute);display:block}
 .toasts{position:fixed;bottom:16px;right:16px;display:flex;flex-direction:column;gap:10px;z-index:30;width:min(360px,calc(100% - 32px))}
 .toast{background:var(--ink);color:var(--bg);border-radius:14px;padding:14px 16px;box-shadow:0 8px 30px #0004;animation:up .25s ease-out}
 .toast p{margin:2px 0 10px;font-size:14px;opacity:.85}
@@ -466,26 +459,37 @@ dt{color:var(--mute)}dd{margin:0}
 .toast button{border-color:var(--bg);background:transparent;color:var(--bg);min-height:38px}
 .toast button.pri{background:var(--bg);color:var(--ink)}
 @keyframes up{from{transform:translateY(16px);opacity:0}}
-@media(prefers-reduced-motion:reduce){.toast{animation:none}.panel{transition:none}}
+@media(prefers-reduced-motion:reduce){.toast{animation:none}}
 .tip{position:fixed;pointer-events:none;background:var(--ink);color:var(--bg);font-size:13px;padding:6px 9px;border-radius:8px;z-index:40;display:none;max-width:220px}
 @media(max-width:600px){table{font-size:13px}}
 
-/* pull down to refresh: the page opens under the header, the ring fills as you pull, then spins */
-.ptr{height:var(--pull,0);overflow:hidden;display:flex;flex-direction:column;justify-content:flex-end;color:var(--ink);transition:height .25s cubic-bezier(.2,.8,.2,1)}
-.ptr.drag{transition:none}
-.ptr>div{flex:none;height:max(48px,var(--pull,0px));display:flex;align-items:center;justify-content:center;gap:12px;padding:0 16px;font-weight:600;font-size:16px;color:var(--mute)}
-.ptr:is(.ready,.loading,.failed)>div{color:var(--ink)}
-.ptr svg{flex:none;opacity:calc(.35 + .65*var(--p,0))}
-.ptr .track{stroke:var(--line)}
-.ptr .fill{stroke:var(--ink);stroke-dasharray:calc(100*var(--p,0)) 100;transform:rotate(-90deg);transform-origin:center}
-.ptr .arrow{stroke:var(--ink);transform-origin:center;transition:transform .2s cubic-bezier(.2,.8,.2,1)}
+/* pull down to refresh: a band opens above the header, the ring fills as you pull, eases into a spin, then ticks */
+.ptr{height:var(--pull,0);overflow:hidden;display:flex;flex-direction:column;justify-content:flex-end;transition:height .5s cubic-bezier(.45,0,.2,1)}
+.ptr[data-drag]{transition:none}
+.ptr>div{flex:none;height:max(48px,var(--pull,0px));display:flex;align-items:center;justify-content:center;gap:12px;padding:0 16px;font-weight:600;font-size:16px;transition:height .5s cubic-bezier(.45,0,.2,1)}
+.ptr[data-drag]>div{transition:none}
+.ptr span span{display:block;animation:ptr-in .3s ease-out}
+.ptr svg{flex:none;stroke:currentColor}
+.ptr .track{opacity:.25}
+.ptr .fill{stroke-dasharray:calc(100*var(--p,0)) 100;transform:rotate(-90deg);transform-origin:center;transition:stroke-dasharray .7s cubic-bezier(.45,0,.2,1)}
+.ptr[data-drag] .fill{transition:none}
+.ptr .arrow{transform-origin:center;transition:transform .25s cubic-bezier(.2,.8,.2,1),opacity .25s}
 .ptr.ready .arrow{transform:rotate(180deg)}
-.ptr.loading .fill{stroke-dasharray:30 100;animation:ptr-spin .8s linear infinite}
-.ptr:is(.loading,.failed) .arrow,.ptr.failed svg{display:none}
-@keyframes ptr-spin{from{transform:rotate(-90deg)}to{transform:rotate(270deg)}}
-.ptrdone{position:fixed;z-index:9;top:calc(var(--hdr,72px) + 10px);left:50%;transform:translateX(-50%);display:flex;align-items:center;gap:8px;padding:8px 16px 8px 12px;border-radius:99px;background:var(--ink);color:var(--bg);font-weight:600;font-size:15px;pointer-events:none;animation:ptr-done 1.8s both}
-@keyframes ptr-done{0%{opacity:0;transform:translate(-50%,-14px)}12%,80%{opacity:1;transform:translate(-50%,0)}100%{opacity:0;transform:translate(-50%,-6px)}}
-@media(prefers-reduced-motion:reduce){.ptr,.ptr .arrow{transition:none}.ptr.loading .fill{animation:ptr-fade 1.4s ease-in-out infinite}.ptrdone{animation:none}}
+.ptr .tick{stroke-dasharray:100;stroke-dashoffset:100}
+/* the first half turn gathers speed to match the steady spin it hands over to */
+.ptr:is(.loading,.leaving) .fill{stroke-dasharray:30 100;animation:ptr-start .8s cubic-bezier(.33,0,.67,.33),ptr-spin .8s linear .8s infinite}
+.ptr:is(.loading,.leaving) .arrow{transform:rotate(180deg);opacity:0}
+.ptr.done .arrow{display:none}
+.ptr.done .tick{animation:ptr-tick .45s cubic-bezier(.45,0,.2,1) .1s forwards}
+.ptr.failed svg{display:none}
+@keyframes ptr-start{from{transform:rotate(-90deg)}to{transform:rotate(90deg)}}
+@keyframes ptr-spin{from{transform:rotate(90deg)}to{transform:rotate(450deg)}}
+@keyframes ptr-tick{to{stroke-dashoffset:0}}
+@keyframes ptr-in{from{opacity:0}}
+/* the page fades out before the reload and back in after it, so nothing snaps */
+:root:has(.ptr.leaving) main{opacity:0;transition:opacity .25s ease-in}
+:root:has(.ptr.done) main{animation:ptr-in .45s ease-out}
+@media(prefers-reduced-motion:reduce){.ptr,.ptr>div,.ptr .arrow,.ptr .fill{transition:none}.ptr:is(.loading,.leaving) .fill{animation:ptr-fade 1.4s ease-in-out infinite}.ptr.done .tick{animation:none;stroke-dashoffset:0}}
 @keyframes ptr-fade{50%{opacity:.3}}
 
 /* installed app on iPad / iPhone */
@@ -495,8 +499,6 @@ body{overscroll-behavior-y:none}
 header{padding-top:env(safe-area-inset-top)}
 main.wrap{padding-bottom:max(24px,env(safe-area-inset-bottom))}
 .ov{padding:max(16px,env(safe-area-inset-top)) max(16px,env(safe-area-inset-right)) max(16px,env(safe-area-inset-bottom)) max(16px,env(safe-area-inset-left))}
-.panel{padding-top:env(safe-area-inset-top);padding-bottom:env(safe-area-inset-bottom);overscroll-behavior:contain}
-.pfoot{padding:16px;border-top:1px solid var(--line)}
 .toasts{bottom:max(16px,env(safe-area-inset-bottom));right:max(16px,env(safe-area-inset-right))}
 @media(min-width:901px){.toasts{right:50%;transform:translateX(50%);width:420px}}
 /* a toast never covers the end of a page for good: there is room to scroll past it */

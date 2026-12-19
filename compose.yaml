@@ -23,8 +23,6 @@ services:
   web:
     build:
       context: ./frontend
-      args:
-        VITE_VAPID_PUBLIC_KEY: ${VITE_VAPID_PUBLIC_KEY:-}
     restart: unless-stopped
     ports:
       # Only this computer can reach plain HTTP. Tailscale adds HTTPS on top (HOSTING.md).

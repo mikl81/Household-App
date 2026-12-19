@@ -1,6 +1,6 @@
 import type { CSSProperties, ReactNode } from 'react';
 import { isCheckable, itemColor } from '../../data/constants';
-import { billsToCome, budgetsIn, byDateTime, householdPeople, isFor, OVERDUE_BILL_DAYS, spentByCategory } from '../../data/selectors';
+import { billsToCome, budgetsIn, byDateTime, householdPeople, isFor, OVERDUE_BILL_DAYS, OVERDUE_CHORE_DAYS, spentByCategory } from '../../data/selectors';
 import type { Item } from '../../data/types';
 import { addDays, hm, monthKey, parseDay, relDay, shortDay, to24 } from '../../lib/dates';
 import { money } from '../../lib/money';
@@ -25,8 +25,6 @@ const STATUS_ICONS = {
 type StatusIcon = keyof typeof STATUS_ICONS;
 
 const PERSON_COLORS = ['var(--c1)', 'var(--c2)', 'var(--c5)', 'var(--c7)', 'var(--c6)', 'var(--c4)'];
-/** Missed chores older than this stop counting against the household. */
-const OVERDUE_CHORE_DAYS = 14;
 const BILLS_AHEAD_DAYS = 14;
 
 const plural = (n: number, word: string) => `${n} ${word}${n === 1 ? '' : 's'}`;

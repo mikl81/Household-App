@@ -5,8 +5,6 @@ import { hasName, useHousehold } from '../../state/household';
 import { addDays, parseDay } from '../../lib/dates';
 import { useUi } from '../../state/ui';
 import { AppIconPicker } from './AppIconPicker';
-import { PushToggle } from '../notifications/PushToggle';
-import { useReminders } from '../notifications/useReminders';
 
 const THEMES: { id: Theme; label: string }[] = [
   { id: 'system', label: 'Match device' },
@@ -19,7 +17,6 @@ const clock = (d: Date) => d.toLocaleTimeString('en-US', { hour: 'numeric', minu
 export function SettingsDialog() {
   const { setDialog } = useUi();
   const { sync } = useHousehold();
-  const { showSamples } = useReminders();
   const [theme, setTheme] = useState(getTheme);
   const [accent, setAccent] = useState(getAccent);
 
@@ -70,19 +67,6 @@ export function SettingsDialog() {
       <section>
         <h3>Home Screen icon</h3>
         <AppIconPicker />
-      </section>
-
-      <section>
-        <h3>Reminders</h3>
-        <PushToggle />
-        <button
-          onClick={() => {
-            setDialog(null);
-            showSamples();
-          }}
-        >
-          Show sample pop-up reminders
-        </button>
       </section>
 
       <section>
