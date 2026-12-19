@@ -1,0 +1,12 @@
+{
+  "_note": "Home Screen icon choices. Keep in step with ACCENTS in src/lib/theme.ts (Settings > Primary colour): same ids, names and colours. After changing this file run `npm run icons` and commit public/icons/. See CLAUDE.md.",
+  "default": "mint",
+  "options": [
+    { "id": "mint", "name": "Mint", "bg": "#b8f5d0" },
+    { "id": "sky", "name": "Sky", "bg": "#bfe0ff" },
+    { "id": "lilac", "name": "Lilac", "bg": "#dccfff" },
+    { "id": "rose", "name": "Rose", "bg": "#ffc9dc" },
+    { "id": "peach", "name": "Peach", "bg": "#ffd2b0" },
+    { "id": "butter", "name": "Butter", "bg": "#f6ea9c" }
+  ]
+}

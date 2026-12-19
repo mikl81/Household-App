@@ -1,6 +1,7 @@
 import { createContext, useCallback, useContext, useEffect, useMemo, useReducer, useState, type ReactNode } from 'react';
 import { createSampleData } from '../data/sampleData';
-import type { Budgets, Category, Item, Transaction } from '../data/types';
+import { budgetsIn } from '../data/selectors';
+import { INCOME, type BudgetPlan, type Category, type Item, type Transaction } from '../data/types';
 
 /**
  * Household data store. In production these actions become calls to the
@@ -10,9 +11,18 @@ import type { Budgets, Category, Item, Transaction } from '../data/types';
 interface State {
   items: Item[];
   transactions: Transaction[];
-  budgets: Budgets;
+  /** What each category gets a month, by the month the amount starts. Read it with budgetsIn(). */
+  budgets: BudgetPlan;
+  /** Budget categories in the order the household lists them. */
+  categories: Category[];
+  /** The people in the household, in the order they were added. */
+  members: string[];
   nextId: number;
 }
+
+/** Case-insensitive match, so "ava" and "Ava " are the same person or category. */
+const same = (a: string, b: string) => a.trim().toLowerCase() === b.trim().toLowerCase();
+export const hasName = (list: string[], name: string) => list.some((x) => same(x, name));
 
 type Action =
   | { type: 'addItem'; item: Omit<Item, 'id'> }
@@ -20,7 +30,21 @@ type Action =
   | { type: 'deleteItem'; id: number }
   | { type: 'addTransactions'; transactions: Omit<Transaction, 'id'>[] }
   | { type: 'updateTransaction'; id: number; changes: Partial<Transaction> }
-  | { type: 'setBudget'; category: Category; cents: number };
+  | { type: 'deleteTransaction'; id: number }
+  | { type: 'setBudget'; category: Category; cents: number; from: string }
+  | { type: 'putBudget'; category: Category; plan: BudgetPlan[string] }
+  | { type: 'addCategory'; name: string; cents: number; from: string }
+  | { type: 'renameCategory'; name: Category; to: string }
+  | { type: 'removeCategory'; name: Category; moveTo: Category }
+  | { type: 'addMember'; name: string }
+  | { type: 'removeMember'; name: string };
+
+/** Transactions and bills filed under one category, refiled under another. */
+const moveCategory = (s: State, from: Category, to: Category) => ({
+  transactions: s.transactions.map((t) => (t.category === from ? { ...t, category: to } : t)),
+  // A bill's Who mirrors its category.
+  items: s.items.map((i) => (i.type === 'bill' && i.category === from ? { ...i, category: to, who: to } : i)),
+});
 
 function reducer(s: State, a: Action): State {
   switch (a.type) {
@@ -42,13 +66,45 @@ function reducer(s: State, a: Action): State {
         transactions: s.transactions.map((t) => {
           if (t.id !== a.id) return t;
           const next = { ...t, ...a.changes };
-          // Income is always positive and spending negative, whatever sign was typed.
-          next.amount = next.category === 'Income' ? Math.abs(next.amount) : -Math.abs(next.amount);
+          // Income is always positive. A budget category can hold spending (negative) or a refund (positive).
+          if (next.category === INCOME) next.amount = Math.abs(next.amount);
           return next;
         }),
       };
-    case 'setBudget':
-      return { ...s, budgets: { ...s.budgets, [a.category]: a.cents } };
+    case 'deleteTransaction':
+      return { ...s, transactions: s.transactions.filter((t) => t.id !== a.id) };
+    case 'setBudget': {
+      // The amount holds from this month on; months that already set their own later keep it.
+      if (budgetsIn(s.budgets, a.from)[a.category] === a.cents) return s;
+      return { ...s, budgets: { ...s.budgets, [a.category]: { ...s.budgets[a.category], [a.from]: a.cents } } };
+    }
+    case 'putBudget':
+      return { ...s, budgets: { ...s.budgets, [a.category]: a.plan } };
+    case 'addCategory': {
+      const name = a.name.trim();
+      if (!name || same(name, INCOME) || hasName(s.categories, name)) return s;
+      return { ...s, categories: [...s.categories, name], budgets: { ...s.budgets, [name]: { [a.from]: a.cents } } };
+    }
+    case 'renameCategory': {
+      const to = a.to.trim();
+      const taken = s.categories.some((c) => c !== a.name && same(c, to));
+      if (!to || same(to, INCOME) || taken) return s;
+      const { [a.name]: plan = {}, ...rest } = s.budgets;
+      return { ...s, ...moveCategory(s, a.name, to), categories: s.categories.map((c) => (c === a.name ? to : c)), budgets: { ...rest, [to]: plan } };
+    }
+    case 'removeCategory': {
+      if (s.categories.length < 2 || !s.categories.includes(a.moveTo) || a.moveTo === a.name) return s;
+      const { [a.name]: _gone, ...budgets } = s.budgets;
+      return { ...s, ...moveCategory(s, a.name, a.moveTo), categories: s.categories.filter((c) => c !== a.name), budgets };
+    }
+    case 'addMember': {
+      const name = a.name.trim();
+      if (!name || hasName(s.members, name)) return s;
+      return { ...s, members: [...s.members, name] };
+    }
+    case 'removeMember':
+      // Their items keep the name, so past chores still read correctly.
+      return { ...s, members: s.members.filter((m) => m !== a.name) };
   }
 }
 
@@ -100,7 +156,16 @@ function useHouseholdStore() {
       setDone: (id: number, done: boolean) => dispatch({ type: 'updateItem', id, changes: { done } }),
       addTransactions: (transactions: Omit<Transaction, 'id'>[]) => dispatch({ type: 'addTransactions', transactions }),
       updateTransaction: (id: number, changes: Partial<Transaction>) => dispatch({ type: 'updateTransaction', id, changes }),
-      setBudget: (category: Category, cents: number) => dispatch({ type: 'setBudget', category, cents }),
+      deleteTransaction: (id: number) => dispatch({ type: 'deleteTransaction', id }),
+      /** Sets a category's monthly amount from a month ("2026-12") on. */
+      setBudget: (category: Category, cents: number, from: string) => dispatch({ type: 'setBudget', category, cents, from }),
+      /** Puts back a category's whole plan, to undo setBudget. */
+      putBudget: (category: Category, plan: BudgetPlan[string]) => dispatch({ type: 'putBudget', category, plan }),
+      addCategory: (name: string, cents: number, from: string) => dispatch({ type: 'addCategory', name, cents, from }),
+      renameCategory: (name: Category, to: string) => dispatch({ type: 'renameCategory', name, to }),
+      removeCategory: (name: Category, moveTo: Category) => dispatch({ type: 'removeCategory', name, moveTo }),
+      addMember: (name: string) => dispatch({ type: 'addMember', name }),
+      removeMember: (name: string) => dispatch({ type: 'removeMember', name }),
     }),
     [],
   );

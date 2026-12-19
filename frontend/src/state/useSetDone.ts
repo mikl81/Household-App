@@ -12,7 +12,9 @@ export function useSetDone() {
       if (!it) return;
       setDone(id, done);
       const word = it.type === 'bill' ? (done ? 'paid' : 'not paid') : done ? 'done' : 'not done';
-      toast({ type: it.type, title: `${it.title}: ${word}`, body: 'The calendar is updated.' });
+      const where = it.who && it.type !== 'bill' ? ` for ${it.who}` : '';
+      const body = done ? (it.type === 'bill' ? 'Marked paid on the calendar and Home.' : `Ticked off${where}. Nice work.`) : 'Back on the to-do list.';
+      toast({ type: it.type, title: `${it.title}: ${word}`, body, undo: () => setDone(id, !done), ticks: done ? 1 : undefined });
     },
     [items, setDone, toast],
   );

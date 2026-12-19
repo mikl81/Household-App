@@ -1,12 +1,12 @@
 import type { CSSProperties, ReactNode } from 'react';
 import { isCheckable, itemColor } from '../../data/constants';
-import { byDateTime } from '../../data/selectors';
-import { CATEGORIES, type Category, type Item } from '../../data/types';
-import { addDays, fmtDay, hm, monthKey, parseDay, relDay, shortDay, to24, toDayKey } from '../../lib/dates';
+import { billsToCome, budgetsIn, byDateTime, householdPeople, isFor, OVERDUE_BILL_DAYS, spentByCategory } from '../../data/selectors';
+import type { Item } from '../../data/types';
+import { addDays, hm, monthKey, parseDay, relDay, shortDay, to24 } from '../../lib/dates';
 import { money } from '../../lib/money';
-import { useNow } from '../../lib/useNow';
 import { STALE_MS, useHousehold } from '../../state/household';
 import { useUi } from '../../state/ui';
+import { useSetDone } from '../../state/useSetDone';
 
 /** ok: nothing to do. warn: worth a look. bad: act now. */
 type Level = 'ok' | 'warn' | 'bad';
@@ -25,9 +25,8 @@ const STATUS_ICONS = {
 type StatusIcon = keyof typeof STATUS_ICONS;
 
 const PERSON_COLORS = ['var(--c1)', 'var(--c2)', 'var(--c5)', 'var(--c7)', 'var(--c6)', 'var(--c4)'];
-/** Missed chores and unpaid bills older than this stop counting against the household. */
+/** Missed chores older than this stop counting against the household. */
 const OVERDUE_CHORE_DAYS = 14;
-const OVERDUE_BILL_DAYS = 30;
 const BILLS_AHEAD_DAYS = 14;
 
 const plural = (n: number, word: string) => `${n} ${word}${n === 1 ? '' : 's'}`;
@@ -42,11 +41,11 @@ function Icon({ d, size = 30 }: { d: ReactNode; size?: number }) {
   );
 }
 
-function Row(props: { name: string; href: string; icon: ReactNode; level: Level; status: StatusIcon; verdict: string; figure: ReactNode; note: string; children: ReactNode }) {
+function Row(props: { name: string; id?: string; href: string; icon: ReactNode; level: Level; status: StatusIcon; verdict: string; figure: ReactNode; note: string; children: ReactNode }) {
   return (
-    <section className={`drow2 ${props.level}`} aria-labelledby={`dash-${props.name}`}>
+    <section className={`drow2 ${props.level}`} aria-labelledby={`dash-${props.id ?? props.name}`}>
       <div className="dname">
-        <h3 id={`dash-${props.name}`}>
+        <h3 id={`dash-${props.id ?? props.name}`}>
           <a href={props.href}>
             <Icon d={props.icon} />
             {props.name}
@@ -82,11 +81,11 @@ function Freshness({ now }: { now: Date }) {
 }
 
 export function HomePage() {
-  const { items, transactions, budgets, sync } = useHousehold();
-  const { setDialog } = useUi();
-  // Re-read every minute and on wake, so a shared iPad left open never shows yesterday.
-  const now = useNow();
-  const today = toDayKey(now);
+  const { items, transactions, budgets: plan, categories, members, sync } = useHousehold();
+  const { setDialog, now, today } = useUi();
+  const setDone = useSetDone();
+  // The dashboard is always about today, whatever day is picked on the other tabs. The clock
+  // re-reads every minute and on wake, so a shared iPad left open never shows yesterday.
   const nowHm = hm(now);
   const open = (id: number) => () => setDialog({ kind: 'item', id });
 
@@ -94,19 +93,25 @@ export function HomePage() {
   const mk = monthKey(now);
   const daysInMonth = new Date(now.getFullYear(), now.getMonth() + 1, 0).getDate();
   const monthPct = now.getDate() / daysInMonth;
-  const spentBy = Object.fromEntries(CATEGORIES.map((c) => [c, 0])) as Record<Category, number>;
-  for (const t of transactions) if (t.date.startsWith(mk) && t.amount < 0 && t.category !== 'Income') spentBy[t.category] -= t.amount;
-  const budget = CATEGORIES.reduce((a, c) => a + budgets[c], 0);
-  const spent = CATEGORIES.reduce((a, c) => a + spentBy[c], 0);
+  const spentBy = spentByCategory(transactions, categories, mk);
+  const budgets = budgetsIn(plan, mk);
+  const budgetOf = (c: string) => budgets[c] ?? 0;
+  const budget = categories.reduce((a, c) => a + budgetOf(c), 0);
+  const spent = categories.reduce((a, c) => a + spentBy[c], 0);
   const hasBudget = budget > 0;
   const left = budget - spent;
+  // The same sum as the Budget page: what's left also has to cover this month's unpaid bills.
+  const owed = billsToCome(items, transactions, mk);
+  const owedTotal = owed.reduce((a, b) => a + (b.amount ?? 0), 0);
+  const after = left - owedTotal;
+  const short = hasBudget && left >= 0 && after < 0;
   const spentPct = hasBudget ? spent / budget : 0;
-  const hot = CATEGORIES.filter((c) => budgets[c] > 0 && spentBy[c] / budgets[c] > monthPct + 0.1).sort(
-    (a, b) => spentBy[b] / budgets[b] - spentBy[a] / budgets[a],
+  const hot = categories.filter((c) => budgetOf(c) > 0 && spentBy[c] / budgetOf(c) > monthPct + 0.1).sort(
+    (a, b) => spentBy[b] / budgetOf(b) - spentBy[a] / budgetOf(a),
   );
-  const moneyLevel: Level = !hasBudget ? 'ok' : left < 0 ? 'bad' : spentPct > monthPct + 0.05 ? 'warn' : 'ok';
-  const moneyVerdict = !hasBudget ? 'No budget set' : { ok: 'On pace', warn: 'A bit fast', bad: 'Over budget' }[moneyLevel];
-  const moneyStatus: StatusIcon = !hasBudget ? 'info' : ({ ok: 'check', warn: 'fast', bad: 'alert' } as const)[moneyLevel];
+  const moneyLevel: Level = !hasBudget ? 'ok' : left < 0 ? 'bad' : short || spentPct > monthPct + 0.05 ? 'warn' : 'ok';
+  const moneyVerdict = !hasBudget ? 'No budget set' : short ? 'Bills not covered' : { ok: 'On pace', warn: 'A bit fast', bad: 'Over budget' }[moneyLevel];
+  const moneyStatus: StatusIcon = !hasBudget ? 'info' : short ? 'alert' : ({ ok: 'check', warn: 'fast', bad: 'alert' } as const)[moneyLevel];
   const daysLeft = daysInMonth - now.getDate() + 1;
 
   // Bills: unpaid ones only. Past-due bills come first, then the next two weeks.
@@ -146,8 +151,8 @@ export function HomePage() {
       : choresDone === week.length
         ? 'All done'
         : 'On track';
-  // Everyone who has ever been given a chore, so the list follows the household rather than a fixed roster.
-  const people = [...new Set(chores.map((i) => i.who.trim()).filter(Boolean))].sort((a, b) => a.localeCompare(b));
+  // The household's members (from Settings), plus anyone else with a chore due now, in a stable order.
+  const people = householdPeople(members, [...week, ...overdue]);
 
   // Today: everything on the calendar except bills. Only tasks, errands and chores can be "left";
   // an event simply happens. A timed one whose time has passed without being ticked is late.
@@ -185,7 +190,8 @@ export function HomePage() {
   const headline = { bad: ['Needs', 'attention'], warn: ['Mostly', 'on track'], ok: ['All', 'on track'] }[level];
   const reasons = [
     hasBudget && left < 0 && `Spending is ${money(-left)} over the month's budget.`,
-    moneyLevel === 'warn' && 'Spending is a little ahead of the month.',
+    short && `The month's budget is ${money(-after)} short once bills are paid.`,
+    moneyLevel === 'warn' && !short && 'Spending is a little ahead of the month.',
     pastDue.length && `${plural(pastDue.length, 'bill')} past due.`,
     dueToday.length && `${plural(dueToday.length, 'bill')} due today.`,
     dueTomorrow.length && `${plural(dueTomorrow.length, 'bill')} due tomorrow.`,
@@ -199,7 +205,7 @@ export function HomePage() {
       <section className="dhead">
         <div>
           <p className="ddate">
-            {fmtDay(today)} <span>· Updated {clock(sync.syncedAt)}</span>
+            Updated {clock(sync.syncedAt)}
           </p>
           <h2>
             {headline[0]} <em>{headline[1]}</em>
@@ -216,8 +222,8 @@ export function HomePage() {
           level={moneyLevel}
           status={moneyStatus}
           verdict={moneyVerdict}
-          figure={money(hasBudget ? Math.abs(left) : spent)}
-          note={!hasBudget ? 'spent this month' : left < 0 ? `over the ${money(budget)} budget` : `left of ${money(budget)} this month`}
+          figure={money(hasBudget ? Math.abs(left < 0 ? left : after) : spent)}
+          note={!hasBudget ? 'spent this month' : left < 0 ? `over the ${money(budget)} budget` : short ? 'short after bills' : owedTotal ? 'left after bills this month' : `left of ${money(budget)} this month`}
         >
           {hasBudget ? (
             <>
@@ -231,7 +237,8 @@ export function HomePage() {
               </div>
               <p className="dmeta">
                 {Math.round(spentPct * 100)}% spent, {Math.round(monthPct * 100)}% of the month gone.{' '}
-                {left > 0 && `About ${money(left / daysLeft)} a day for the ${plural(daysLeft, 'day')} left. `}
+                {owedTotal > 0 && `${plural(owed.length, 'bill')} worth ${money(owedTotal)} still to be paid. `}
+                {after > 0 && `About ${money(after / daysLeft)} a day for the ${plural(daysLeft, 'day')} left. `}
                 {hot.length > 0 && `${hot.slice(0, 2).join(' and ')} ${hot.length > 1 ? 'are' : 'is'} running highest.`}
               </p>
             </>
@@ -241,6 +248,7 @@ export function HomePage() {
             </p>
           )}
         </Row>
+
 
         <Row
           name="Bills"
@@ -253,10 +261,11 @@ export function HomePage() {
           note={pastDue.length ? 'unpaid, including past due' : `due in the next ${BILLS_AHEAD_DAYS} days`}
         >
           {bills.length ? (
-            <ul className="dpills">
+            <ul className="dchecks">
               {bills.slice(0, 4).map((b) => (
-                <li key={b.id}>
-                  <button className={b.date <= addDays(today, 1) ? 'soon' : ''} onClick={open(b.id)}>
+                <li key={b.id} className={b.date <= addDays(today, 1) ? 'soon' : ''}>
+                  <input type="checkbox" checked={b.done} onChange={(e) => setDone(b.id, e.target.checked)} aria-label={`Paid: ${b.title}, ${money(b.amount ?? 0)}`} />
+                  <button onClick={open(b.id)}>
                     <b>{b.title} · {money(b.amount ?? 0)}</b>
                     <span>{billWhen(b)}</span>
                   </button>
@@ -282,9 +291,9 @@ export function HomePage() {
           {people.length ? (
             <ul className="dpeople">
               {people.map((p, n) => {
-                const mine = week.filter((i) => i.who.trim() === p);
+                const mine = week.filter((i) => isFor(i, p));
                 const d = mine.filter((i) => i.done).length;
-                const behind = overdue.filter((i) => i.who.trim() === p).length;
+                const behind = overdue.filter((i) => isFor(i, p)).length;
                 return (
                   <li key={p} style={{ '--k': PERSON_COLORS[n % PERSON_COLORS.length] } as CSSProperties}>
                     <b>
@@ -310,8 +319,10 @@ export function HomePage() {
           )}
         </Row>
 
+
         <Row
           name="Today"
+          id="today"
           href="#events"
           icon={<><rect x="3" y="5" width="18" height="16" rx="2" /><path d="M3 10h18M8 3v4M16 3v4" /></>}
           level={todayLevel}
@@ -321,18 +332,20 @@ export function HomePage() {
           note={todayNote}
         >
           {todays.length ? (
-            <ul className="dpills">
+            <ul className="dchecks">
               {todays.slice(0, 6).map((i) => {
                 const lateNow = isLate(i);
+                const meta = [lateNow && 'Late', i.who, i.type === 'event' ? i.where : i.type].filter(Boolean).join(' · ');
                 return (
-                  <li key={i.id}>
-                    <button
-                      className={i.done ? 'done' : lateNow ? 'late' : isPast(i) ? 'past' : ''}
-                      style={{ '--k': itemColor(i) } as CSSProperties}
-                      onClick={open(i.id)}
-                    >
+                  <li key={i.id} className={i.done ? 'done' : lateNow ? 'late' : isPast(i) ? 'past' : ''} style={{ '--k': itemColor(i) } as CSSProperties}>
+                    {isCheckable(i) ? (
+                      <input type="checkbox" checked={i.done} onChange={(e) => setDone(i.id, e.target.checked)} aria-label={`Done: ${i.title}`} />
+                    ) : (
+                      <i aria-hidden="true" />
+                    )}
+                    <button onClick={open(i.id)}>
                       <b>{i.time ? `${i.time} · ` : ''}{i.title}</b>
-                      <span>{[lateNow && 'Late', i.done && 'Done', i.who, i.type === 'event' ? i.where : i.type].filter(Boolean).join(' · ')}</span>
+                      <span>{meta}</span>
                     </button>
                   </li>
                 );

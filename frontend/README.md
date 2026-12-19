@@ -21,28 +21,31 @@ src/
   lib/                   date and money helpers (dates are local YYYY-MM-DD keys, money is integer cents)
   data/                  types, constants, sample data, selectors
   state/
-    household.tsx        data store: items, transactions, budgets and their actions
+    household.tsx        data store: items, transactions, budgets, categories and their actions
     ui.tsx               UI state: open pop-up, selected month, calendar mode, toasts
+    useHeldTicks.ts      ticking in lists of unfinished things: a ticked row stays until Undo ends
     useRoute.ts          hash routing: #calendar, #events, #chores, #budget
-  components/            Header, Modal, DialogHost, Toasts, Tooltip
+  components/            Header, Modal, DialogHost, Toasts, Tooltip, PullToRefresh, and the parts pages share
+                         (Status pills, People, ChoreIcon pictures, TypeIcon, MoneyCell)
   features/
-    calendar/            month grid, day and item pop-ups, add/edit form, colour wheel
+    calendar/            month grid (a week list on phones), day and item pop-ups, add/edit form, colour wheel
     events/              Events page
-    chores/              Chores page with check-offs
-    budget/              budget page, editable tables, pie chart, heat map
+    chores/              Chores page: filter by person, today first, missed, coming up
+    budget/              budget page, bills, editable tables, category pop-up, pie chart, heat map
     upload/              statement upload (reading is simulated)
     notifications/       bell panel, upcoming items, pop-up reminders
 ```
 
 ## Connecting the backend later
 
-The store in `state/household.tsx` is the one place data changes. Its actions (`addItem`, `updateItem`, `setDone`, `addTransactions`, `updateTransaction`, `setBudget`) map onto the FastAPI modules in the architecture doc (`/api/h/{household_id}/calendar`, `/chores`, `/budget`). Swap the in-memory reducer for API calls and replace `createSampleData()` with fetched data. The upload dialog's simulated reading becomes a call to the budget module's import endpoint, and reminders come from the worker instead of page timers.
+The store in `state/household.tsx` is the one place data changes. Its actions (`addItem`, `updateItem`, `setDone`, `addTransactions`, `updateTransaction`, `deleteTransaction`, `setBudget`, `addCategory`, `renameCategory`, `removeCategory`) map onto the FastAPI modules in the architecture doc (`/api/h/{household_id}/calendar`, `/chores`, `/budget`). Budgets are stored by the month each amount starts in (`BudgetPlan` in `data/types.ts`), so a change never alters earlier months; read one month with `budgetsIn()`. Swap the in-memory reducer for API calls and replace `createSampleData()` with fetched data. The upload dialog's simulated reading becomes a call to the budget module's import endpoint, and reminders come from the worker instead of page timers.
 
 ## Installing on iPad (PWA)
 
 The built app is an installable web app. Host `dist/` over HTTPS, open it in Safari on the iPad, tap Share, then **Add to Home Screen**. It then opens full screen with its own icon.
 
 - `public/manifest.webmanifest` and `public/icons/` give the name, colours and icons; `index.html` has the Apple home-screen tags.
+- Settings > Home Screen icon lets each person pick an icon colour. iPad and iPhone copy the icon when the app is added, so a new colour shows after removing the app and adding it again. The choices are in `src/data/appIcons.json`; `npm run icons` rebuilds `public/icons/<colour>/`. Keep them in step with the primary colours (`ACCENTS` in `src/lib/theme.ts`, see `CLAUDE.md`).
 - `public/sw.js` caches the app so it opens offline (API calls always go to the network) and shows web push notifications. Bump `VERSION` in it when you change it.
 - Web push on iPad needs iPadOS 16.4+ and the app added to the Home Screen. Set `VITE_VAPID_PUBLIC_KEY` (see `.env.example`); the panel's "Turn on device reminders" button then subscribes and POSTs the subscription to `api/push/subscriptions`. The backend still needs that endpoint and a worker job that sends `{ title, body, type, itemId }` payloads.
 - The service worker only registers in production builds (`npm run build && npm run preview`), not in `npm run dev`.

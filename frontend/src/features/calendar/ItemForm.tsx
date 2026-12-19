@@ -1,7 +1,11 @@
-import { useState, type FormEvent } from 'react';
-import { EDITABLE_TYPES, PEOPLE, TYPES } from '../../data/constants';
-import type { EditableType, Item } from '../../data/types';
-import { firstOfMonth, from24, monthKey, parseDay, shortDay, to24, type DayKey } from '../../lib/dates';
+import { useEffect, useMemo, useState, type FormEvent } from 'react';
+import { CHORE_PICTURES, ChoreIcon, guessPicture } from '../../components/ChoreIcon';
+import { TypeIcon } from '../../components/TypeIcon';
+import { TYPE_ORDER, TYPES } from '../../data/constants';
+import { splitWho } from '../../data/selectors';
+import type { ChorePicture, Item, ItemType } from '../../data/types';
+import { addDays, dayKey, from24, monthKey, parseDay, shortDay, to24, type DayKey } from '../../lib/dates';
+import { money2, parseCents } from '../../lib/money';
 import { useHousehold } from '../../state/household';
 import { useUi } from '../../state/ui';
 import { ColorWheel } from './ColorWheel';
@@ -9,98 +13,278 @@ import { ColorWheel } from './ColorWheel';
 interface Props {
   item?: Item;
   date?: DayKey;
-  type?: EditableType;
+  type?: ItemType;
 }
 
-/** Add or edit an event, task, errand or chore. */
+type Repeat = 'none' | 'weekly' | 'biweekly' | 'monthly';
+const REPEATS: { id: Repeat; label: string }[] = [
+  { id: 'none', label: "Doesn't repeat" },
+  { id: 'weekly', label: 'Every week' },
+  { id: 'biweekly', label: 'Every 2 weeks' },
+  { id: 'monthly', label: 'Every month' },
+];
+const MAX_REPEATS = 104;
+const EVERYONE = 'Everyone';
+
+/** Every date from start to until (inclusive) at the chosen interval. Monthly keeps the day of the month where it can. */
+function occurrences(start: DayKey, until: DayKey, repeat: Repeat): DayKey[] {
+  if (repeat === 'none' || until < start) return [start];
+  const out: DayKey[] = [];
+  const s = parseDay(start);
+  for (let n = 0; out.length < MAX_REPEATS; n++) {
+    let k: DayKey;
+    if (repeat === 'monthly') {
+      const last = new Date(s.getFullYear(), s.getMonth() + n + 1, 0).getDate();
+      k = dayKey(s.getFullYear(), s.getMonth() + n, Math.min(s.getDate(), last));
+    } else k = addDays(start, n * (repeat === 'weekly' ? 7 : 14));
+    if (k > until) break;
+    out.push(k);
+  }
+  return out;
+}
+
+type Field = 'title' | 'date' | 'amount' | 'category' | 'until';
+
+/**
+ * Add or edit anything on the calendar. The essentials come first (what, which kind, when, who
+ * or how much); Where, Notes and Colour wait behind "More details". A bill trades Time and Who
+ * for an amount and a budget category.
+ */
 export function ItemForm({ item, date, type }: Props) {
-  const { addItem, updateItem, deleteItem } = useHousehold();
-  const { setDialog, toast, month, setMonth } = useUi();
+  const { addItem, updateItem, deleteItem, members, categories } = useHousehold();
+  const { setDialog, toast, month, setDay, formDirty } = useUi();
   const editing = !!item;
-  const [f, setF] = useState({
-    title: item?.title ?? '',
-    type: (item?.type as EditableType) ?? type ?? 'event',
-    date: item?.date ?? date ?? '',
-    time: to24(item?.time ?? ''),
-    who: item?.who ?? '',
-    where: item?.where ?? '',
-    notes: item?.notes ?? '',
-    color: item?.color ?? null,
-  });
-  const [error, setError] = useState('');
-  const set = <K extends keyof typeof f>(k: K, v: (typeof f)[K]) => setF((x) => ({ ...x, [k]: v }));
+  const start = item?.date ?? date ?? '';
+  const initial = useMemo(
+    () => ({
+      title: item?.title ?? '',
+      type: item?.type ?? type ?? 'event',
+      date: start,
+      time: to24(item?.time ?? ''),
+      who: item && item.type !== 'bill' ? splitWho(item.who) : [],
+      where: item?.where ?? '',
+      notes: item?.notes ?? '',
+      color: item?.color ?? null,
+      picture: item?.picture,
+      amount: item?.amount != null ? (item.amount / 100).toFixed(2) : '',
+      category: item?.category ?? '',
+      repeat: 'none' as Repeat,
+      until: start ? addDays(start, 90) : '',
+    }),
+    // The form is keyed by the dialog, so these only matter on first render.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+    [],
+  );
+  const [f, setF] = useState(initial);
+  const [errors, setErrors] = useState<Partial<Record<Field, string>>>({});
+  const set = <K extends keyof typeof f>(k: K, v: (typeof f)[K]) => {
+    setF((x) => ({ ...x, [k]: v }));
+    if (k in errors) setErrors((e) => ({ ...e, [k]: undefined }));
+  };
+  const bill = f.type === 'bill';
+
+  // Tell the dialog host about unsaved typing, so a stray tap outside asks before discarding it.
+  const dirty = JSON.stringify(f) !== JSON.stringify(initial);
+  useEffect(() => {
+    formDirty.current = dirty;
+  }, [dirty, formDirty]);
+  useEffect(
+    () => () => {
+      formDirty.current = false;
+    },
+    [formDirty],
+  );
+
+  // Members first, then anyone this item already names who isn't a member.
+  const people = [...members, ...f.who.filter((w) => w !== EVERYONE && !members.includes(w))];
+  const toggleWho = (p: string) =>
+    set('who', p === EVERYONE ? (f.who.includes(EVERYONE) ? [] : [EVERYONE]) : f.who.includes(p) ? f.who.filter((w) => w !== p) : [...f.who.filter((w) => w !== EVERYONE), p]);
 
   const save = (e?: FormEvent) => {
     e?.preventDefault();
     const title = f.title.trim();
-    if (!title) return setError('Give it a title.');
-    if (!f.date) return setError('Pick a date.');
-    const data = { title, type: f.type, date: f.date, time: from24(f.time), who: f.who.trim(), where: f.where.trim(), notes: f.notes.trim(), color: f.color };
-    if (item) updateItem(item.id, data);
-    else addItem({ ...data, done: false });
-    if (!f.date.startsWith(monthKey(month))) setMonth(firstOfMonth(parseDay(f.date)));
+    const cents = parseCents(f.amount);
+    const errs: Partial<Record<Field, string>> = {};
+    if (!title) errs.title = bill ? 'Name the bill, like "Water bill".' : 'Give it a title.';
+    if (!f.date) errs.date = bill ? 'Pick the date it is due.' : 'Pick a date.';
+    if (bill && (cents === null || cents <= 0)) errs.amount = 'Enter the amount due, like 89.99.';
+    if (bill && !f.category) errs.category = 'Pick the budget this bill comes out of.';
+    if (!editing && f.repeat !== 'none' && f.until < f.date) errs.until = 'The last date has to be on or after the first.';
+    setErrors(errs);
+    const bad = (['title', 'date', 'amount', 'category', 'until'] as Field[]).find((k) => errs[k]);
+    if (bad) {
+      document.getElementById(`f-${bad}`)?.focus();
+      return;
+    }
+
+    const base = { title, type: f.type, notes: f.notes.trim(), color: f.color, picture: f.type === 'chore' ? f.picture : undefined };
+    // A bill's Who is its category, so lists that show "who" read sensibly for bills too.
+    const data = bill
+      ? { ...base, time: '', who: f.category, where: '', amount: cents ?? 0, category: f.category }
+      : { ...base, time: from24(f.time), who: f.who.join(', '), where: f.where.trim(), amount: undefined, category: undefined };
+    const dates = editing ? [f.date] : occurrences(f.date, f.until, f.repeat);
+    if (item) updateItem(item.id, { ...data, date: f.date });
+    else for (const k of dates) addItem({ ...data, date: k, done: false });
+
+    formDirty.current = false;
+    if (!f.date.startsWith(monthKey(month))) setDay(f.date);
     setDialog(null);
-    toast({ type: f.type, title: editing ? 'Changes saved' : `${TYPES[f.type].name} added`, body: `${title} · ${shortDay(f.date)}${data.time ? ` at ${data.time}` : ''}` });
+    const when = bill ? `${money2(cents ?? 0)} due ${shortDay(f.date)}` : `${shortDay(f.date)}${data.time ? ` at ${data.time}` : ''}`;
+    const repeated = dates.length > 1 ? `, ${dates.length} times until ${shortDay(dates[dates.length - 1])}` : '';
+    toast({ type: f.type, title: editing ? 'Changes saved' : bill ? 'Bill added' : `${TYPES[f.type].name} added`, body: `${title} · ${when}${repeated}` });
   };
 
   const remove = () => {
     if (!item) return;
     deleteItem(item.id);
+    formDirty.current = false;
     setDialog({ kind: 'day', date: item.date });
-    toast({ type: item.type, title: 'Deleted', body: item.title });
+    const { id: _id, ...rest } = item;
+    toast({ type: item.type, title: 'Deleted', body: item.title, undo: () => addItem(rest) });
   };
+
+  const err = (k: Field) =>
+    errors[k] ? (
+      <span className="ferr" id={`e-${k}`}>
+        {errors[k]}
+      </span>
+    ) : null;
+  const invalid = (k: Field) => (errors[k] ? { 'aria-invalid': true, 'aria-describedby': `e-${k}` } : {});
+  const hasDetails = !!(item?.where || item?.notes || item?.color);
 
   return (
     <>
-      <span className="tag" style={{ ['--k' as string]: 'var(--c1)' }}>{editing ? 'Edit' : 'New'}</span>
-      <h2>{editing ? 'Edit details' : `Add to ${f.date ? shortDay(f.date) : 'the calendar'}`}</h2>
+      <h2>{editing ? 'Edit details' : bill ? 'Add a bill' : `Add to ${f.date ? shortDay(f.date) : 'the calendar'}`}</h2>
       <form className="form" onSubmit={save} noValidate>
+        <fieldset className="full typepick">
+          <legend>What is it?</legend>
+          {TYPE_ORDER.map((t) => (
+            <label key={t} style={{ ['--k' as string]: TYPES[t].color }}>
+              <input type="radio" name="type" value={t} checked={f.type === t} onChange={() => set('type', t)} />
+              <TypeIcon type={t} size={20} />
+              {t === 'bill' ? 'Bill' : TYPES[t].name}
+            </label>
+          ))}
+        </fieldset>
         <label className="full">
           Title
-          <input value={f.title} onChange={(e) => set('title', e.target.value)} placeholder="e.g. Grandma's birthday dinner" required autoFocus />
+          <input id="f-title" value={f.title} onChange={(e) => set('title', e.target.value)} placeholder={bill ? 'e.g. Water bill' : "e.g. Grandma's birthday dinner"} autoFocus {...invalid('title')} />
+          {err('title')}
         </label>
         <label>
-          Type
-          <select value={f.type} onChange={(e) => set('type', e.target.value as EditableType)}>
-            {EDITABLE_TYPES.map((t) => (
-              <option key={t} value={t}>{TYPES[t].name}</option>
-            ))}
-          </select>
+          {bill ? 'Due date' : 'Date'}
+          <input id="f-date" type="date" value={f.date} onChange={(e) => set('date', e.target.value)} {...invalid('date')} />
+          {err('date')}
         </label>
-        <label>
-          Date
-          <input type="date" value={f.date} onChange={(e) => set('date', e.target.value)} required />
-        </label>
-        <label>
-          Time
-          <input type="time" value={f.time} onChange={(e) => set('time', e.target.value)} />
-        </label>
-        <label>
-          Who
-          <input list="people" value={f.who} onChange={(e) => set('who', e.target.value)} placeholder="Michael, Jordan…" />
-        </label>
-        <datalist id="people">
-          {[...PEOPLE, 'Everyone'].map((p) => (
-            <option key={p} value={p} />
-          ))}
-        </datalist>
-        <label className="full">
-          Where
-          <input value={f.where} onChange={(e) => set('where', e.target.value)} />
-        </label>
-        <label className="full">
-          Notes
-          <textarea value={f.notes} onChange={(e) => set('notes', e.target.value)} />
-        </label>
-        <div className="full">
-          <span className="tag" style={{ ['--k' as string]: 'transparent', marginBottom: 6 }}>Colour on the calendar</span>
-          <ColorWheel value={f.color} onChange={(c) => set('color', c)} fallback={TYPES[f.type].color} />
-        </div>
-        <p className="err" role="alert">{error}</p>
+        {bill ? (
+          <>
+            <label>
+              Amount due
+              <span className="money-in">
+                <span aria-hidden="true">$</span>
+                <input id="f-amount" value={f.amount} onChange={(e) => set('amount', e.target.value)} inputMode="decimal" placeholder="0.00" {...invalid('amount')} />
+              </span>
+              {err('amount')}
+            </label>
+            <label className="full">
+              Budget category
+              <select id="f-category" value={f.category} onChange={(e) => set('category', e.target.value)} {...invalid('category')}>
+                <option value="" disabled>
+                  Choose a category
+                </option>
+                {categories.map((c) => (
+                  <option key={c}>{c}</option>
+                ))}
+              </select>
+              {err('category')}
+            </label>
+          </>
+        ) : (
+          <>
+            <label>
+              <span>
+                Time <span className="opt">(optional)</span>
+              </span>
+              <input type="time" value={f.time} onChange={(e) => set('time', e.target.value)} />
+            </label>
+            <fieldset className="full whopick">
+              <legend>Who</legend>
+              {[...people, EVERYONE].map((p) => (
+                <button type="button" key={p} aria-pressed={f.who.includes(p)} onClick={() => toggleWho(p)}>
+                  {p}
+                </button>
+              ))}
+              {!members.length && <span className="opt">Add the people in your household in Settings.</span>}
+              {f.type === 'chore' && members.length > 0 && !f.who.length && <span className="opt">No one picked: anyone can do it.</span>}
+            </fieldset>
+            {f.type === 'chore' && (
+              <fieldset className="full picpick">
+                <legend>Picture</legend>
+                {(Object.keys(CHORE_PICTURES) as ChorePicture[]).map((p) => (
+                  <label key={p}>
+                    <input type="radio" name="picture" value={p} checked={(f.picture ?? guessPicture(f.title)) === p} onChange={() => set('picture', p)} />
+                    <ChoreIcon picture={p} size={26} />
+                    {CHORE_PICTURES[p].name}
+                  </label>
+                ))}
+              </fieldset>
+            )}
+          </>
+        )}
+        {!editing && (
+          <div className="full repeat">
+            <label>
+              Repeats
+              <select value={f.repeat} onChange={(e) => set('repeat', e.target.value as Repeat)}>
+                {REPEATS.map((r) => (
+                  <option key={r.id} value={r.id}>{r.label}</option>
+                ))}
+              </select>
+            </label>
+            {f.repeat !== 'none' && (
+              <label>
+                Until
+                <input id="f-until" type="date" value={f.until} min={f.date} onChange={(e) => set('until', e.target.value)} {...invalid('until')} />
+                {err('until')}
+              </label>
+            )}
+            {f.repeat !== 'none' && f.date && f.until >= f.date && (
+              <p className="opt full">Adds {occurrences(f.date, f.until, f.repeat).length} {bill ? 'bills' : 'items'}, each one separate so you can change or tick off any of them.</p>
+            )}
+          </div>
+        )}
+        <details className="full more-details" open={hasDetails}>
+          <summary>More details: {bill ? 'notes and colour' : 'where, notes and colour'}</summary>
+          <div className="form">
+            {!bill && (
+              <label className="full">
+                Where
+                <input value={f.where} onChange={(e) => set('where', e.target.value)} />
+              </label>
+            )}
+            <label className="full">
+              Notes
+              <textarea value={f.notes} onChange={(e) => set('notes', e.target.value)} />
+            </label>
+            <div className="full">
+              <span className="flabel">Colour on the calendar</span>
+              <ColorWheel value={f.color} onChange={(c) => set('color', c)} fallback={TYPES[f.type].color} />
+            </div>
+          </div>
+        </details>
         <div className="row full" style={{ marginTop: 0 }}>
-          <button type="submit" className="pri">{editing ? 'Save changes' : 'Add'}</button>
+          <button type="submit" className="pri">{editing ? 'Save changes' : bill ? 'Add bill' : 'Add'}</button>
           {editing && <button type="button" className="danger" onClick={remove}>Delete</button>}
-          <button type="button" className="ghost" onClick={() => setDialog(null)}>Cancel</button>
+          <button
+            type="button"
+            className="ghost"
+            onClick={() => {
+              formDirty.current = false;
+              setDialog(item ? { kind: 'item', id: item.id } : null);
+            }}
+          >
+            Cancel
+          </button>
         </div>
       </form>
     </>
