@@ -22,7 +22,7 @@ export function SettingsDialog() {
 
   return (
     <div className="settings">
-      <h2>Settings</h2>
+      <h2 tabIndex={-1} data-autofocus>Settings</h2>
 
       <section>
         <h3>Look</h3>
@@ -87,7 +87,7 @@ export function SettingsDialog() {
 /** Who lives here. Names fill the Who list on new items and the per-person chore views. */
 function Members() {
   const { members, items, addMember, removeMember } = useHousehold();
-  const { today } = useUi();
+  const { today, toast } = useUi();
   const weekStart = addDays(today, -parseDay(today).getDay());
   const weekEnd = addDays(weekStart, 6);
   const [name, setName] = useState('');
@@ -120,7 +120,16 @@ function Members() {
                   {m}
                   <small>{open ? `${open} chore${open > 1 ? 's' : ''} this week` : 'No chores this week'}</small>
                 </span>
-                <button className="ghost" onClick={() => removeMember(m)} aria-label={`Remove ${m} from the household`}>Remove</button>
+                <button
+                  className="ghost"
+                  onClick={() => {
+                    removeMember(m);
+                    toast({ type: 'chore', label: 'Household', title: `Removed ${m}`, body: 'Their past items stay on the calendar.', undo: () => addMember(m) });
+                  }}
+                  aria-label={`Remove ${m} from the household`}
+                >
+                  Remove
+                </button>
               </li>
             );
           })}
@@ -130,10 +139,19 @@ function Members() {
       )}
       <form className="addmember" onSubmit={add} noValidate>
         <label className="sr-only" htmlFor="new-member">New member's name</label>
-        <input id="new-member" value={name} onChange={(e) => setName(e.target.value)} placeholder="Name" maxLength={24} autoComplete="off" />
+        <input
+          id="new-member"
+          value={name}
+          onChange={(e) => setName(e.target.value)}
+          placeholder="Name"
+          maxLength={24}
+          autoComplete="off"
+          aria-invalid={!!error}
+          aria-describedby={error ? 'new-member-err' : undefined}
+        />
         <button type="submit">Add member</button>
       </form>
-      <p className="err" role="alert">{error}</p>
+      <p className="err" id="new-member-err" role="alert">{error}</p>
       <p className="note" style={{ margin: 0 }}>Removing someone keeps their past items on the calendar.</p>
     </section>
   );

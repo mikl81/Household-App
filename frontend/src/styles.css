@@ -1,15 +1,16 @@
-:root{color-scheme:light dark;
+:root{color-scheme:light dark;--display:"Space Grotesk",Inter,system-ui,sans-serif;
 /* --accent is the default primary colour; the choices are ACCENTS in src/lib/theme.ts. When they change, update the Home Screen icons too (see CLAUDE.md). */
 --bg:light-dark(#ffffff,#0c0c0c);--ink:light-dark(#111,#f1f1f1);--mute:light-dark(#5f5f5f,#a3a3a3);
 --line:light-dark(#e4e4e4,#2a2a2a);--soft:light-dark(#f5f5f5,#171717);--panel:light-dark(#fff,#141414);
 --accent:#b8f5d0;--field:light-dark(var(--accent),#0c0c0c);--fieldink:light-dark(#0b0b0b,var(--accent));
---pos:light-dark(#0a7a35,#6fe3a0);--warn:light-dark(#a35f00,#f2a600);--badink:light-dark(#c3292a,#ff7d7d);
+--pos:light-dark(#0a7a35,#6fe3a0);--warn:light-dark(#a35f00,#f2a600);--warnink:light-dark(#8a4f00,#f2a600);--badink:light-dark(#b02122,#ff7d7d);
 --c1:light-dark(#257de0,#338ced);--c2:light-dark(#f47230,#e76624);--c3:light-dark(#00b894,#00a888);--c4:light-dark(#f2a600,#d28e05);
 --c5:light-dark(#ee7fac,#e24d8b);--c6:light-dark(#008a17,#0aac23);--c7:light-dark(#6a4ce2,#9887ef);--c8:light-dark(#ec4647,#eb6263)}
 :root[data-theme=light]{color-scheme:light}:root[data-theme=dark]{color-scheme:dark}
 *{box-sizing:border-box;min-width:0}
 body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.5 Inter,system-ui,sans-serif;overflow-x:clip}
 h1,h2,h3{font-family:"Space Grotesk",Inter,sans-serif;line-height:1.05;margin:0}
+h1,h2,h3,h4{text-wrap:balance}p{text-wrap:pretty}
 button,input,select,textarea{font:inherit;color:inherit}
 button{cursor:pointer;border:1px solid var(--ink);background:var(--panel);border-radius:10px;min-height:44px;padding:0 14px;font-weight:600}
 button.pri{background:var(--ink);color:var(--bg)}
@@ -65,7 +66,7 @@ nav,.seg{display:flex;gap:4px;background:light-dark(#0001,#fff1);border-radius:1
 nav a{color:inherit;text-decoration:none;font-weight:600;padding:10px 14px;border-radius:9px;min-height:44px;display:flex;align-items:center}
 nav a[aria-current=page]{background:var(--ink);color:var(--bg)}
 .seg{background:var(--soft)}
-.seg button{border:0;background:transparent;min-height:38px;border-radius:9px}
+.seg button{border:0;background:transparent;min-height:44px;border-radius:9px}
 .seg button[aria-pressed=true]{background:var(--ink);color:var(--bg)}
 header button{border-color:currentColor;background:transparent;color:inherit}
 /* how many things on a tab need attention. It sits on the corner, so a count coming or going never moves the tabs. */
@@ -109,11 +110,11 @@ nav a{position:relative}
 .chip .ct{flex:1;display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;overflow:hidden;overflow-wrap:break-word;hyphens:auto}
 .chip .cwho{flex:none;min-width:22px;height:22px;padding:0 4px;border-radius:99px;display:grid;place-items:center;font-size:11px;font-weight:700;background:var(--panel);color:var(--mute);box-shadow:inset 0 0 0 1px var(--line)}
 .chip.done{color:var(--mute)}
-.chip.done .ct{opacity:.8}
 .chip.done svg{color:var(--mute)}
 .day.out .chip{background:transparent}
 .more{font-size:13.5px;color:var(--mute);border:0;background:none;min-height:32px;padding:0 8px;text-align:left;font-weight:600}
-.money{margin-top:auto;display:flex;justify-content:space-between;gap:4px;font-size:13.5px;font-weight:600;font-variant-numeric:tabular-nums;border:0;background:none;padding:4px 6px;min-height:30px;border-radius:6px;color:inherit}
+.money{margin-top:auto;display:flex;justify-content:space-between;gap:4px;font-size:13.5px;font-weight:600;font-variant-numeric:tabular-nums;border:0;background:none;padding:4px 6px;min-height:36px;border-radius:6px;color:inherit;position:relative}
+.money::after{content:"";position:absolute;inset:-4px 0}
 .grid.shaded .money{background:var(--panel)}
 .inc{color:var(--pos)}
 /* phones show one week as a list (lib/useMedia.ts decides when), so nothing is cut short */
@@ -264,7 +265,7 @@ h2[tabindex="-1"]:focus,h3[tabindex="-1"]:focus{outline:none}
 .dname h3{font-size:30px}
 .dname a{color:inherit;text-decoration:none;display:inline-flex;align-items:center;gap:12px;min-height:44px;border-radius:8px}
 .dname a:hover{text-decoration:underline;text-decoration-thickness:2px;text-underline-offset:5px}
-.drow2.warn{--s:var(--warn);--sink:var(--warn)}
+.drow2.warn{--s:var(--warn);--sink:var(--warnink)}
 .drow2.bad{--s:var(--bad);--sink:var(--badink)}
 /* each area carries the household accent, so Home reads as the same app as the header */
 .dname a svg{flex:none;width:46px;height:46px;padding:8px;border-radius:12px;background:var(--tile);color:var(--tileink)}
@@ -287,13 +288,14 @@ h2[tabindex="-1"]:focus,h3[tabindex="-1"]:focus{outline:none}
 .dpills button.done b{text-decoration:line-through;color:var(--mute)}
 .dpills button.past b{color:var(--mute)}
 .dpills button.late{background:light-dark(#fff6e5,#2a1f08)}
-.dpills button.late span{color:var(--warn);font-weight:600}
+.dpills button.late span{color:var(--warnink);font-weight:600}
 .dchecks{list-style:none;margin:0;padding:0;display:flex;flex-wrap:wrap;gap:10px}
 /* cards take their calendar colour as a tint, as chips do on the Calendar */
-.dchecks>li:not(.dmore){display:flex;align-items:center;gap:4px;border-radius:12px;background:color-mix(in srgb,var(--k,var(--soft)) 17%,var(--soft));padding-left:14px;min-height:60px}
-.dchecks input{width:26px;height:26px;flex:none;margin:0;accent-color:color-mix(in srgb,var(--k,var(--ink)) 70%,var(--ink));cursor:pointer}
-.dchecks li>i{width:12px;height:12px;margin:0 7px;border-radius:50%;background:var(--k,var(--ink));flex:none}
-.dchecks button{display:flex;flex-direction:column;align-items:flex-start;text-align:left;border:0;background:none;padding:10px 16px 10px 8px;min-height:60px;font-weight:400}
+.dchecks>li:not(.dmore){display:flex;align-items:center;border-radius:12px;background:color-mix(in srgb,var(--k,var(--soft)) 17%,var(--soft));min-height:60px}
+.dchecks .mcheck{width:52px;min-height:60px;align-self:stretch}
+.dchecks .mcheck input{width:26px;height:26px;flex:none;margin:0;accent-color:color-mix(in srgb,var(--k,var(--ink)) 70%,var(--ink));cursor:pointer}
+.dchecks li>i{width:12px;height:12px;margin:0 20px;border-radius:50%;background:var(--k,var(--ink));flex:none}
+.dchecks button{display:flex;flex-direction:column;align-items:flex-start;text-align:left;border:0;background:none;padding:10px 16px 10px 2px;min-height:60px;font-weight:400}
 .dchecks b{font-size:17px}
 .dchecks span{font-size:14px;color:var(--mute)}
 .dchecks li.soon{--k:var(--bad);box-shadow:inset 0 0 0 1.5px color-mix(in srgb,var(--bad) 55%,transparent)}
@@ -302,18 +304,33 @@ h2[tabindex="-1"]:focus,h3[tabindex="-1"]:focus{outline:none}
 .dchecks li.done b{text-decoration:line-through;color:var(--mute)}
 .dchecks li.past b{color:var(--mute)}
 .dchecks li.late{background:light-dark(#fff1d6,#2e2108);box-shadow:inset 0 0 0 1.5px color-mix(in srgb,var(--warn) 55%,transparent)}
-.dchecks li.late span{color:var(--warn);font-weight:600}
+.dchecks li.late span{color:var(--warnink);font-weight:600}
 .dmeta a{color:var(--ink);font-weight:600;text-underline-offset:3px}
 .dnone{margin:4px 0 0;font-size:14px;color:var(--mute)}
-.dlate{margin:4px 0 0;font-size:14px;font-weight:600;color:var(--warn)}
+.dlate{margin:4px 0 0;font-size:14px;font-weight:600;color:var(--warnink)}
 .dmore{display:flex;align-items:center}
 .dmore a{color:var(--ink);font-weight:600;padding:10px 6px;min-height:44px;display:flex;align-items:center}
 .dpeople{list-style:none;margin:0;padding:0;display:grid;grid-template-columns:repeat(auto-fit,minmax(150px,1fr));gap:12px 28px}
-.dpeople b{display:flex;align-items:center;gap:8px;font-size:17px;font-variant-numeric:tabular-nums}
-.dpeople b::before{content:"";width:12px;height:12px;border-radius:50%;background:var(--k);flex:none}
-.dpeople b span{margin-left:auto}
+.dptile>b{display:flex;align-items:center;gap:8px;font-size:17px;font-variant-numeric:tabular-nums}
+.dptile>b::before{content:"";width:12px;height:12px;border-radius:50%;background:var(--k);flex:none}
+.dptile>b span{margin-left:auto}
 .dbar{height:14px;border-radius:7px;background:var(--soft);overflow:hidden;margin-top:4px}
 .dbar i{display:block;height:100%;min-width:6px;background:var(--k);border-radius:7px}
+/* person cards open a pop-up card of that person's chores: the whole card is the target */
+.dptile{display:block;width:calc(100% + 24px);margin:-10px -12px;padding:10px 12px;border:0;border-radius:14px;background:transparent;text-align:left;font-weight:400;color:inherit;text-decoration:none;min-height:44px;transition:background .18s cubic-bezier(.2,.8,.2,1)}
+.dptile:hover{background:var(--soft)}
+.dptile .dbar,.dptile .dnone,.dptile .dlate{display:block}
+.dpophead{display:flex;align-items:center;justify-content:space-between;gap:12px;margin-bottom:12px}
+.dpophead h4{display:flex;align-items:center;gap:10px;margin:0;font:700 22px/1.1 "Space Grotesk",Inter,sans-serif}
+.dpophead h4 i{width:14px;height:14px;border-radius:50%;background:var(--k);flex:none}
+.dplist>li:not(.dmore){--k:var(--soft)}
+.dplist>li.late{--k:var(--warn)}
+.dplist input{accent-color:color-mix(in srgb,var(--ink) 80%,transparent)}
+.dpop{margin:auto;width:min(480px,calc(100vw - 32px));max-height:min(78vh,640px);overflow:auto;padding:20px;border:1px solid var(--line);border-radius:18px;background:var(--panel);color:var(--ink);box-shadow:0 24px 60px -12px #0006}
+.dpop::backdrop{background:#0004}
+.dpop .dplist{flex-direction:column}
+.dpop .dplist>li{width:100%}
+.dpopall{display:inline-flex;align-items:center;min-height:44px;margin-top:8px;color:var(--ink);font-weight:600;text-underline-offset:3px}
 /* iPad portrait: name and number share a line, detail runs full width under them */
 @media(max-width:900px){
  .drow2{grid-template-columns:minmax(0,1fr) auto}
@@ -626,3 +643,13 @@ nav a,button{touch-action:manipulation}
 .settings .note p{margin:0}
 .settings .note>button{width:100%}
 .settings .note .copied{margin-top:8px;word-break:break-all}
+
+/* type roles: Space Grotesk is the voice for whatever you tap or scan for (controls, tab names,
+   item titles, status, section labels, counts). Inter stays the reading face: sentences, the
+   small detail under a title, typed input and the dense calendar chips. */
+button,nav a,summary,.switch,.dverdict,.ddate,.dow,.tag,.bell b,.mark,.dmore a,.dmeta a,.dpopall,
+.form legend,.flabel,.swatches legend,.typepick label,.sheet th,.sheet tfoot td,.members li>span:nth-child(2),
+.dchecks b,.dpeople b,.ptile b,.bills b,.bills strong,.plist b,.mitems li>button>span,.ptile>span:nth-child(3),.etext b,.evc time,.task .t>span,.hday b{font-family:var(--display);letter-spacing:.003em}
+/* buttons that hold a whole item read as content: Inter inside, the title alone takes the display face */
+.chip,.dchecks button,.dptile,.ptile,.evc,.task .t,.money,.more,.catname,.mitems li>button,.heat button,.bills button,.plist button{font-family:inherit}
+.mitems li>button small{font-family:Inter,system-ui,sans-serif}
