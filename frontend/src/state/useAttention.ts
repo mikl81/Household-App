@@ -1,6 +1,7 @@
 import { useMemo } from 'react';
 import { isLate } from '../components/Status';
-import { billsToCome, budgetsIn, OVERDUE_BILL_DAYS, OVERDUE_CHORE_DAYS, spentByCategory } from '../data/selectors';
+import { billsToCome, budgetsIn, byDateTime, OVERDUE_BILL_DAYS, OVERDUE_CHORE_DAYS, spentByCategory } from '../data/selectors';
+import type { Item } from '../data/types';
 import { addDays, hm, to24, weekStartOf } from '../lib/dates';
 import { useHousehold } from './household';
 import { useUi } from './ui';
@@ -8,28 +9,58 @@ import type { Route } from './useRoute';
 
 /** How long before it starts an event counts as needing attention. */
 const EVENT_SOON_MIN = 120;
+/** The tab's label names the things it counts when there are no more than this many. */
+const MAX_NAMED = 3;
+
+/** Why an item is counted, in the words shown beside it. */
+export type Reason = 'Overdue' | 'Running late' | 'Missed' | 'Past due' | 'Due today' | 'Starting soon';
+export interface Flag {
+  item: Item;
+  reason: Reason;
+}
 
 export interface Attention {
   count: number;
-  /** What the count is made of, for screen readers and the tab's tooltip: "1 missed, 1 late today". */
+  /** What the count is made of, for screen readers and the tab's tooltip: "1 overdue task: Renew car registration". */
   why: string;
+  /** The items counted, oldest first. Pages mark these and no others, so they always agree with the tab's number. */
+  flags: Flag[];
 }
 
 const minutes = (t: string) => Number(t.slice(0, 2)) * 60 + Number(t.slice(3));
+
+/** "1 overdue task", "2 errands running late". */
+function phrase(n: number, type: Item['type'], reason: Reason) {
+  const noun = `${type}${n === 1 ? '' : 's'}`;
+  const r = reason.toLowerCase();
+  return reason === 'Overdue' || reason === 'Missed' || reason === 'Past due' ? `${n} ${r} ${noun}` : `${n} ${noun} ${r}`;
+}
+
+/** Counts flagged items, plus anything that isn't an item (`notes`), such as a month over budget. */
+function tally(parts: [Item[], Reason][], notes: string[] = []): Attention {
+  const flags = parts.flatMap(([items, reason]) => items.map((item) => ({ item, reason }))).sort((a, b) => byDateTime(a.item, b.item));
+  const groups = new Map<string, Flag[]>();
+  for (const f of flags) {
+    const k = `${f.item.type} ${f.reason}`;
+    groups.set(k, [...(groups.get(k) ?? []), f]);
+  }
+  const named = flags.length <= MAX_NAMED;
+  const why = [...groups.values()].map((g) => phrase(g.length, g[0].item.type, g[0].reason) + (named ? `: ${g.map((f) => f.item.title).join(', ')}` : ''));
+  return { count: flags.length + notes.length, why: [...why, ...notes].join('; '), flags };
+}
+
+/** Why this item is counted on a tab, or undefined when it isn't. */
+export const reasonFor = (a: Attention, id: number) => a.flags.find((f) => f.item.id === id)?.reason;
 
 /**
  * What needs attention on each tab, as of now. Each thing counts on one tab only, the one where it
  * can be dealt with. Home has no count because it already sums up the others.
  */
-export function useAttention(): Partial<Record<Route, Attention>> {
+export function useAttention(): Record<Exclude<Route, 'home'>, Attention> {
   const { items, transactions, budgets: plan, categories } = useHousehold();
   const { now, today } = useUi();
   return useMemo(() => {
     const nowHm = hm(now);
-    const tally = (parts: [number, string][]): Attention => ({
-      count: parts.reduce((n, [c]) => n + c, 0),
-      why: parts.filter(([c]) => c).map(([c, word]) => (word.startsWith('The ') ? word : `${c} ${word}`)).join(', '),
-    });
     const open = items.filter((i) => !i.done);
 
     const chores = open.filter((i) => i.type === 'chore');
@@ -49,24 +80,25 @@ export function useAttention(): Partial<Record<Route, Attention>> {
     const left = budget - categories.reduce((a, c) => a + spentBy[c], 0);
     const owed = billsToCome(items, transactions, mk).reduce((a, b) => a + (b.amount ?? 0), 0);
 
-    const since = (from: string) => (i: { date: string }) => i.date < today && i.date >= from;
-    const lateNow = (i: (typeof items)[number]) => isLate(i, today, nowHm);
+    const since = (from: string) => (i: Item) => i.date < today && i.date >= from;
+    const lateNow = (i: Item) => isLate(i, today, nowHm);
     return {
       calendar: tally([
-        [todo.filter(since(weekStartOf(today))).length, 'not done this week'],
-        [todo.filter(lateNow).length, 'late today'],
+        [todo.filter(since(weekStartOf(today))), 'Overdue'],
+        [todo.filter(lateNow), 'Running late'],
       ]),
-      events: tally([[soon.length, 'starting soon']]),
+      events: tally([[soon, 'Starting soon']]),
       chores: tally([
-        [chores.filter(since(addDays(today, -OVERDUE_CHORE_DAYS))).length, 'missed'],
-        [chores.filter(lateNow).length, 'late today'],
+        [chores.filter(since(addDays(today, -OVERDUE_CHORE_DAYS))), 'Missed'],
+        [chores.filter(lateNow), 'Running late'],
       ]),
-      budget: tally([
-        [bills.filter(since(addDays(today, -OVERDUE_BILL_DAYS))).length, 'past due'],
-        [bills.filter((b) => b.date === today).length, 'due today'],
-        [budget > 0 && left < 0 ? 1 : 0, 'The month is over budget'],
-        [budget > 0 && left >= 0 && left < owed ? 1 : 0, "The month's budget won't cover its bills"],
-      ]),
+      budget: tally(
+        [
+          [bills.filter(since(addDays(today, -OVERDUE_BILL_DAYS))), 'Past due'],
+          [bills.filter((b) => b.date === today), 'Due today'],
+        ],
+        budget > 0 && left < 0 ? ['the month is over budget'] : budget > 0 && left < owed ? ["the month's budget won't cover its bills"] : [],
+      ),
     };
   }, [items, transactions, plan, categories, now, today]);
 }

@@ -7,7 +7,9 @@ import { ChoresPage } from './features/chores/ChoresPage';
 import { HomePage } from './features/home/HomePage';
 import { InstallHint } from './features/install/InstallHint';
 import { EventsPage } from './features/events/EventsPage';
+import { SignInPage } from './features/signin/SignInPage';
 import { HouseholdProvider } from './state/household';
+import { SessionProvider, useSession } from './state/session';
 import { UiProvider } from './state/ui';
 import { useRoute } from './state/useRoute';
 
@@ -29,12 +31,23 @@ function Shell() {
   );
 }
 
+/** The app for whoever is signed in, or the sign-in screen. Signing out closes pop-ups and goes back to today. */
+function Gate() {
+  const { user } = useSession();
+  if (!user) return <SignInPage />;
+  return (
+    <UiProvider>
+      <Shell />
+    </UiProvider>
+  );
+}
+
 export function App() {
   return (
     <HouseholdProvider>
-      <UiProvider>
-        <Shell />
-      </UiProvider>
+      <SessionProvider>
+        <Gate />
+      </SessionProvider>
     </HouseholdProvider>
   );
 }

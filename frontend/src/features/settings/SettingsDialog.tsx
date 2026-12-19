@@ -1,10 +1,13 @@
 import { useState, type FormEvent } from 'react';
-import { ACCENTS, applyAccent, applyTheme, getAccent, getTheme, type Theme } from '../../lib/theme';
+import { applyTheme, getTheme, type Theme } from '../../lib/theme';
 import { isFor } from '../../data/selectors';
 import { hasName, useHousehold } from '../../state/household';
+import { useSession } from '../../state/session';
+import { Avatar } from '../../components/People';
 import { addDays, parseDay } from '../../lib/dates';
 import { useUi } from '../../state/ui';
 import { AppIconPicker } from './AppIconPicker';
+import { PalettePicker } from './PalettePicker';
 
 const THEMES: { id: Theme; label: string }[] = [
   { id: 'system', label: 'Match device' },
@@ -17,12 +20,24 @@ const clock = (d: Date) => d.toLocaleTimeString('en-US', { hour: 'numeric', minu
 export function SettingsDialog() {
   const { setDialog } = useUi();
   const { sync } = useHousehold();
+  const { user, signOut } = useSession();
   const [theme, setTheme] = useState(getTheme);
-  const [accent, setAccent] = useState(getAccent);
 
   return (
     <div className="settings">
       <h2 tabIndex={-1} data-autofocus>Settings</h2>
+
+      <section>
+        <h3>Account</h3>
+        <div className="account">
+          <Avatar name={user ?? ''} />
+          <span>
+            {user}
+            <small>Signed in on this device</small>
+          </span>
+          <button onClick={signOut}>Sign out</button>
+        </div>
+      </section>
 
       <section>
         <h3>Look</h3>
@@ -40,26 +55,7 @@ export function SettingsDialog() {
             </button>
           ))}
         </div>
-        <fieldset className="swatches">
-          <legend>Primary colour</legend>
-          {ACCENTS.map((a) => (
-            <label key={a.id}>
-              <input
-                type="radio"
-                name="accent"
-                value={a.id}
-                checked={accent === a.id}
-                onChange={() => {
-                  applyAccent(a.id);
-                  setAccent(a.id);
-                }}
-              />
-              <i style={{ background: a.color }} aria-hidden="true" />
-              {a.label}
-              {a.id === 'mint' && <small>Default</small>}
-            </label>
-          ))}
-        </fieldset>
+        <PalettePicker />
       </section>
 
       <Members />

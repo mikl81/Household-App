@@ -1,11 +1,12 @@
 import appIcons from '../data/appIcons.json';
+import { fromOldAccent } from './theme';
 
 /**
  * Home Screen icon colour. iPadOS and iOS copy a web app's icon when it is added
  * to the Home Screen and never update it, so a new colour shows only after the
  * app is removed and added again. Choices live in src/data/appIcons.json.
  */
-export interface AppIconOption { id: string; name: string; bg: string }
+export interface AppIconOption { id: string; name: string; bg: string; accent: string }
 
 export const APP_ICONS: AppIconOption[] = appIcons.options;
 export const DEFAULT_APP_ICON = appIcons.default;
@@ -14,7 +15,7 @@ const KEY = 'household.appIcon';
 const valid = (id: string | null): id is string => !!id && APP_ICONS.some((o) => o.id === id);
 
 export const getAppIcon = (): string => {
-  const id = localStorage.getItem(KEY);
+  const id = fromOldAccent(localStorage.getItem(KEY));
   return valid(id) ? id : DEFAULT_APP_ICON;
 };
 
@@ -35,7 +36,7 @@ function setLink(rel: string, href: string) {
 export function applyAppIcon(id?: string) {
   if (id === undefined) {
     const params = new URLSearchParams(location.search);
-    const fromUrl = params.get('icon');
+    const fromUrl = fromOldAccent(params.get('icon'));
     if (valid(fromUrl)) {
       id = fromUrl;
       params.delete('icon');

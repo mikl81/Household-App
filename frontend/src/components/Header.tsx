@@ -131,14 +131,14 @@ export function Header({ route }: { route: Route }) {
         {route === 'home' ? <TodayLabel /> : <DateSelector route={route} />}
         <nav aria-label="Sections">
           {ROUTES.map((r) => {
-            const a = attention[r];
+            const a = r === 'home' ? undefined : attention[r];
             return (
               <a key={r} href={`#${r}`} aria-current={r === route ? 'page' : undefined} title={a?.count ? a.why : undefined}>
                 {LABELS[r]}
                 {!!a?.count && (
                   <>
                     <b className="mark" aria-hidden="true">{a.count > 9 ? '9+' : a.count}</b>
-                    <span className="sr-only">, needs attention: {a.why}</span>
+                    <span className="sr-only">, {a.why}</span>
                   </>
                 )}
               </a>

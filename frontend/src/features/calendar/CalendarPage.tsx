@@ -8,6 +8,8 @@ import { money } from '../../lib/money';
 import { PHONE, useMedia } from '../../lib/useMedia';
 import { useHousehold } from '../../state/household';
 import { useUi } from '../../state/ui';
+import { reasonFor, useAttention, type Reason } from '../../state/useAttention';
+import { AttentionBanner, AttentionMark } from './AttentionBanner';
 import { WeekList } from './WeekList';
 
 /** Spending shades sit behind the plans, so they stay light enough for text and chips on top. */
@@ -15,15 +17,17 @@ const shadeOf = (step: number) => `color-mix(in srgb, var(--c1) ${6 + step * 7}%
 
 const listOf = (xs: string[]) => (xs.length < 2 ? xs.join('') : `${xs.slice(0, -1).join(', ')} and ${xs[xs.length - 1]}`);
 
-function chipLabel(i: Item) {
+function chipLabel(i: Item, reason?: Reason) {
   const who = i.type === 'bill' ? '' : i.who;
-  return [i.title, TYPES[i.type].name, i.time, who, i.done ? (i.type === 'bill' ? 'paid' : 'done') : ''].filter(Boolean).join(', ');
+  return [i.title, TYPES[i.type].name, i.time, who, i.done ? (i.type === 'bill' ? 'paid' : 'done') : '', reason?.toLowerCase()].filter(Boolean).join(', ');
 }
 
 export function CalendarPage() {
   const { items, transactions, members } = useHousehold();
   const { month, day, today, setDay, shadeSpending: shade, setShadeSpending, setDialog } = useUi();
   const phone = useMedia(PHONE);
+  const attention = useAttention().calendar;
+  const flagged = (i: Item) => reasonFor(attention, i.id);
   const y = month.getFullYear();
   const m = month.getMonth();
   const mk = monthKey(month);
@@ -50,13 +54,14 @@ export function CalendarPage() {
           {TYPES[t].name}
         </span>
       ))}
+      {attention.count > 0 && <span className="lattn"><AttentionMark /> Overdue or running late</span>}
       {shade && <ShadeScale max={max} />}
     </div>
   );
 
   return (
-    <section>
-      <h2 className="sr-only">{phone ? `Week of ${fmtDay(weekStartOf(day))}` : `${MONTHS[m]} ${y}`}</h2>
+    <section data-list>
+      <h2 className="sr-only" tabIndex={-1}>{phone ? `Week of ${fmtDay(weekStartOf(day))}` : `${MONTHS[m]} ${y}`}</h2>
       <div className="bar2">
         <div className="bar2l">
           <button className="pri" onClick={() => setDialog({ kind: 'form', date: day })}>
@@ -75,11 +80,12 @@ export function CalendarPage() {
 
       {phone ? (
         <>
-          <WeekList label={chipLabel} shade={(k, spent) => (shade && k <= today ? shadeOf(heatStep(spent, max) + 1) : undefined)} />
+          <WeekList attention={attention} label={chipLabel} shade={(k, spent) => (shade && k <= today ? shadeOf(heatStep(spent, max) + 1) : undefined)} />
           {legend}
         </>
       ) : (
         <>
+          <AttentionBanner attention={attention} />
           {legend}
           <div className={`grid${shade ? ' shaded' : ''}`}>
             {WEEKDAYS_SHORT.map((d) => (
@@ -90,7 +96,9 @@ export function CalendarPage() {
               const out = !k.startsWith(mk);
               const s = sums(txOn(transactions, k));
               const step = shade && !out && k <= today ? heatStep(s.spent, max) : -2;
-              const its = itemsOn(items, k);
+              // Anything flagged comes first, so it can't be hidden behind "+2 more".
+              const its = itemsOn(items, k).sort((a, b) => Number(!!flagged(b)) - Number(!!flagged(a)));
+              const hidden = its.slice(3).filter(flagged).length;
               const cameIn = s.income + Math.max(0, -s.spent);
               const moneyLabel = [cameIn ? `${money(cameIn)} in` : '', s.spent > 0 ? `${money(s.spent)} spent` : ''].filter(Boolean).join(', ');
               return (
@@ -107,17 +115,18 @@ export function CalendarPage() {
                   {its.slice(0, 3).map((i) => (
                     <button
                       key={i.id}
-                      className={`chip${i.done ? ' done' : ''}${i.color ? ' tinted' : ''}`}
+                      className={`chip${i.done ? ' done' : ''}${i.color ? ' tinted' : ''}${flagged(i) ? ' flagged' : ''}`}
                       style={{ ['--k' as string]: TYPES[i.type].color, ['--tint' as string]: i.color ?? 'transparent' }}
                       data-item={i.id}
-                      aria-label={chipLabel(i)}
+                      aria-label={chipLabel(i, flagged(i))}
                     >
                       <TypeIcon type={i.type} size={15} />
                       <span className="ct">{i.title}</span>
                       {i.type !== 'bill' && initials(i.who) && <b className="cwho" aria-hidden="true">{initials(i.who)}</b>}
+                      {flagged(i) && <AttentionMark />}
                     </button>
                   ))}
-                  {its.length > 3 && <button className="more" data-day="1">+{its.length - 3} more</button>}
+                  {its.length > 3 && <button className={`more${hidden ? ' flagged' : ''}`} data-day="1">+{its.length - 3} more{hidden > 0 && `, ${hidden} late`}</button>}
                   {(cameIn > 0 || s.spent > 0) && (
                     <button className="money" data-day="1" aria-label={`${fmtDay(k)}: ${moneyLabel}`}>
                       <span className="inc">{cameIn ? `+${money(cameIn)}` : ''}</span>

@@ -44,7 +44,7 @@ Three things matter equally, and a calendar, a budget app and a chore chart used
 - Item types: event, task, errand, chore and bill due. Items can be added, edited, coloured, deleted and checked off (tasks, errands and chores), and each opens in a detail pop-up.
 - Events page (what's coming up), Chores page (progress by person, check-offs), and Budget page (spreadsheet-style editable tables, spending-by-category pie chart, daily spending heat map, upcoming bills).
 - Statement upload, which is still simulated in the front end.
-- A count on each tab of what needs attention there: late or missed chores, tasks and errands, bills due or past due, a month over budget, and events about to start.
+- A count on each tab of what needs attention there: late or missed chores, tasks and errands, bills due or past due, a month over budget, and events about to start. The Calendar lists what its count is made of and marks the same items in red.
 
 **Constraints:**
 - **Works on phone, PC and iPad.** Every surface has to work well on all three. None of them is an afterthought.
@@ -55,7 +55,7 @@ Three things matter equally, and a calendar, a budget app and a chore chart used
 - All data changes go through the store in `frontend/src/state/household.tsx`, which is where the backend API will be connected.
 
 **Undecided / not built yet:**
-- Google sign-in and accounts, including whether children get their own logins.
+- Real accounts (the sign-in screen is a front-end stand-in that accepts any password), Google sign-in, and whether children get their own logins.
 - Real statement reading and row-level security.
 - Whether children can see the budget.
 

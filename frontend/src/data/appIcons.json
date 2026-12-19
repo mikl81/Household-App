@@ -1,12 +1,14 @@
 {
-  "_note": "Home Screen icon choices. Keep in step with ACCENTS in src/lib/theme.ts (Settings > Primary colour): same ids, names and colours. After changing this file run `npm run icons` and commit public/icons/. See CLAUDE.md.",
-  "default": "mint",
+  "_note": "Home Screen icon choices. Keep in step with ACCENTS in src/lib/theme.ts (Settings > Colour palette): same ids, names and colours (bg is the primary, accent the small square). After changing this file run `npm run icons` and commit public/icons/. See CLAUDE.md.",
+  "default": "meadow",
   "options": [
-    { "id": "mint", "name": "Mint", "bg": "#b8f5d0" },
-    { "id": "sky", "name": "Sky", "bg": "#bfe0ff" },
-    { "id": "lilac", "name": "Lilac", "bg": "#dccfff" },
-    { "id": "rose", "name": "Rose", "bg": "#ffc9dc" },
-    { "id": "peach", "name": "Peach", "bg": "#ffd2b0" },
-    { "id": "butter", "name": "Butter", "bg": "#f6ea9c" }
+    { "id": "meadow", "name": "Meadow", "bg": "#b8f5d0", "accent": "#0f7a5c" },
+    { "id": "sunset", "name": "Sunset", "bg": "#ffd2b0", "accent": "#c2410c" },
+    { "id": "harbor", "name": "Harbor", "bg": "#bfe0ff", "accent": "#c2410c" },
+    { "id": "lilac", "name": "Lilac and lime", "bg": "#dccfff", "accent": "#6a3fd1" },
+    { "id": "playroom", "name": "Playroom", "bg": "#bfe0ff", "accent": "#c92a63" },
+    { "id": "garden", "name": "Garden", "bg": "#b8f5d0", "accent": "#6741d9" },
+    { "id": "citrus", "name": "Citrus", "bg": "#ffd2b0", "accent": "#4c3fd6" },
+    { "id": "berry", "name": "Berry", "bg": "#ffc9dc", "accent": "#0e7480" }
   ]
 }

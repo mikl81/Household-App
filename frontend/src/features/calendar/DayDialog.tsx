@@ -5,6 +5,7 @@ import { fmtDay, relDay, type DayKey } from '../../lib/dates';
 import { money2 } from '../../lib/money';
 import { useHousehold } from '../../state/household';
 import { useUi } from '../../state/ui';
+import { reasonFor, useAttention } from '../../state/useAttention';
 import { useSetDone } from '../../state/useSetDone';
 
 /** The whole-day preview: every item with check-offs, and the day's money. */
@@ -12,6 +13,7 @@ export function DayDialog({ date }: { date: DayKey }) {
   const { items, transactions } = useHousehold();
   const { setDialog } = useUi();
   const setDone = useSetDone();
+  const attention = useAttention().calendar;
   const its = itemsOn(items, date);
   const ts = txOn(transactions, date);
   const s = sums(ts);
@@ -41,6 +43,7 @@ export function DayDialog({ date }: { date: DayKey }) {
                 <span>
                   {i.title}
                   <small>
+                    {reasonFor(attention, i.id) && <em>{reasonFor(attention, i.id)} · </em>}
                     {[TYPES[i.type].name, i.time, i.type === 'bill' ? (i.amount != null ? money2(i.amount) : '') : i.who].filter(Boolean).join(' · ')}
                   </small>
                 </span>

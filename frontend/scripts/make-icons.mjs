@@ -1,9 +1,9 @@
 /**
- * Builds the Home Screen icons for every colour in src/data/appIcons.json.
+ * Builds the Home Screen icons for every palette in src/data/appIcons.json.
  *   npm run icons
  * Writes public/icons/<id>/ (icon.svg, apple-touch-icon.png, icon-192.png,
  * icon-512.png, icon-maskable-512.png) and public/icons/<id>/manifest.webmanifest.
- * The default colour is also copied to public/icons/ so existing links keep working.
+ * The default palette is also copied to public/icons/ so existing links keep working.
  */
 import { readFileSync, writeFileSync, mkdirSync, copyFileSync } from 'node:fs';
 import { dirname, join } from 'node:path';
@@ -20,9 +20,9 @@ const lum = (hex) => {
   return 0.2126 * r + 0.7152 * g + 0.0722 * b;
 };
 const contrast = (a, b) => { const [x, y] = [lum(a), lum(b)].sort((p, q) => q - p); return (x + 0.05) / (y + 0.05); };
-const DARK = '#111111', LIGHT = '#ffffff', ACCENT = '#ec4647';
+const DARK = '#111111', LIGHT = '#ffffff';
 
-/** House with a grid of windows; one window is the red accent. `pad` shrinks the art for maskable icons. */
+/** House with a grid of windows; one window is the palette's accent. `pad` shrinks the art for maskable icons. */
 function svg({ bg, ink, accent }, pad = 0) {
   const s = 1 - pad * 2, o = 512 * pad;
   return `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512">
@@ -48,9 +48,7 @@ const png = (markup, size) => new Resvg(markup, { fitTo: { mode: 'width', value:
 
 for (const opt of options) {
   const ink = opt.ink ?? (contrast(opt.bg, DARK) >= contrast(opt.bg, LIGHT) ? DARK : LIGHT);
-  // Keep the red window unless it would disappear into the background.
-  const accent = contrast(opt.bg, ACCENT) >= 1.6 ? ACCENT : ink === DARK ? LIGHT : opt.ink ? ACCENT : DARK;
-  const colours = { bg: opt.bg, ink, accent };
+  const colours = { bg: opt.bg, ink, accent: opt.accent };
   const dir = join(iconsDir, opt.id);
   mkdirSync(dir, { recursive: true });
   const full = svg(colours);
@@ -60,7 +58,7 @@ for (const opt of options) {
   writeFileSync(join(dir, 'icon-512.png'), png(full, 512));
   writeFileSync(join(dir, 'icon-maskable-512.png'), png(svg(colours, 0.1), 512));
 
-  // Same manifest with this colour's icons; paths resolve from public/icons/<id>/.
+  // Same manifest with this palette's icons; paths resolve from public/icons/<id>/.
   const manifest = {
     ...baseManifest,
     id: '../../',
@@ -70,10 +68,10 @@ for (const opt of options) {
     icons: baseManifest.icons.map((i) => ({ ...i, src: i.src.replace(/^icons\//, '') })),
   };
   writeFileSync(join(dir, 'manifest.webmanifest'), JSON.stringify(manifest, null, 2) + '\n');
-  console.log(`${opt.id.padEnd(8)} bg ${opt.bg} ink ${ink} accent ${accent}`);
+  console.log(`${opt.id.padEnd(8)} bg ${opt.bg} ink ${ink} accent ${opt.accent}`);
 }
 
-// The default colour also lives at the top of public/icons/ (index.html, manifest and sw.js use those paths).
+// The default palette also lives at the top of public/icons/ (index.html, manifest and sw.js use those paths).
 for (const f of ['icon.svg', 'apple-touch-icon.png', 'icon-192.png', 'icon-512.png', 'icon-maskable-512.png']) {
   copyFileSync(join(iconsDir, def, f), join(iconsDir, f));
 }

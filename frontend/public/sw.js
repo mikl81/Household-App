@@ -1,6 +1,6 @@
 /* Household service worker: offline app shell.
    Bump VERSION when this file changes so old caches are cleared. */
-const VERSION = 'v2';
+const VERSION = 'v3';
 const SHELL = `household-shell-${VERSION}`;
 const RUNTIME = `household-runtime-${VERSION}`;
 const SHELL_FILES = ['./', './index.html', './manifest.webmanifest', './icons/icon-192.png', './icons/apple-touch-icon.png'];
