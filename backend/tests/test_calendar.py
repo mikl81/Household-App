@@ -34,3 +34,13 @@ async def test_ics_feed(owner):
     r = await owner.client.get(url)
     assert r.status_code == 200 and r"SUMMARY:Dinner\; party" in r.text
     assert (await owner.client.get("/api/calendar/bogus/calendar.ics")).status_code == 404
+
+
+async def test_bad_repeat_rules_are_refused(owner):
+    base = f"/api/h/{owner.hid}/calendar"
+    for rule in ("FREQ=WEEKLY;BYDAY=XX", "junk", "FREQ=MINUTELY", "FREQ=DAILY;BYHOUR=1,2",
+                 "FREQ=DAILY\r\nBEGIN:VEVENT"):
+        r = await owner.post(f"{base}/events", json={"title": "x", "dtstart": "2026-12-02T02:00:00Z", "rrule": rule})
+        assert r.status_code == 422, rule
+    month = await owner.get(f"{base}/month", params={"month": "2026-12-10"})
+    assert month.status_code == 200

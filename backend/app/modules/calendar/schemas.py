@@ -3,6 +3,8 @@ from datetime import date, datetime
 
 from pydantic import BaseModel, ConfigDict, Field
 
+from app.core.recurrence import RRule
+
 from .models import ItemKind
 
 
@@ -14,7 +16,7 @@ class EventIn(BaseModel):
     dtstart: datetime = Field(description="Timezone-aware; stored as UTC")
     duration_minutes: int = Field(default=60, ge=0)
     all_day: bool = False
-    rrule: str | None = Field(default=None, examples=["FREQ=WEEKLY;BYDAY=TU"])
+    rrule: RRule | None = Field(default=None, examples=["FREQ=WEEKLY;BYDAY=TU"])
     remind_minutes_before: int | None = None
     attendee_ids: list[uuid.UUID] = []
 

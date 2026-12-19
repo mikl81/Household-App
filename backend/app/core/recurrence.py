@@ -3,10 +3,32 @@
 It lives in the core so budget and calendar both use one recurrence engine
 without importing each other.
 """
+import re
 from datetime import date, datetime, time, timezone
+from typing import Annotated
 from zoneinfo import ZoneInfo
 
 from dateutil.rrule import rrulestr
+from pydantic import AfterValidator
+
+# Events and bills repeat at most daily; finer rules make a month view expand to millions of items.
+_TOO_OFTEN = re.compile(r"\b(FREQ=(HOURLY|MINUTELY|SECONDLY)|BYHOUR|BYMINUTE|BYSECOND)\b", re.I)
+
+
+def check_rrule(rule: str) -> str:
+    """Reject a repeat rule that can't be expanded, so one bad row can't break a month or a job."""
+    if "\r" in rule or "\n" in rule:
+        raise ValueError("Repeat rule must be one line")  # it is written as-is into the .ics feed
+    try:
+        rrulestr(rule)
+    except Exception as exc:  # noqa: BLE001 - dateutil raises several types on junk
+        raise ValueError(f"Not a valid repeat rule: {exc}") from exc
+    if _TOO_OFTEN.search(rule):
+        raise ValueError("Repeat at most once a day")
+    return rule
+
+
+RRule = Annotated[str, AfterValidator(check_rrule)]
 
 
 def expand(

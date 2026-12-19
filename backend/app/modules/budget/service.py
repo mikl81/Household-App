@@ -1,4 +1,5 @@
 """Budget rules: recording transactions, the month summary, bills."""
+from collections import Counter
 from datetime import date
 
 from fastapi import HTTPException, status
@@ -118,12 +119,19 @@ async def import_rows(
     """Insert imported rows, skipping ones already imported. Caller commits. Returns count added."""
     if not await repository.get_account(db, household_id, account_id):
         raise HTTPException(status.HTTP_404_NOT_FOUND, "Account not found")
-    seen = await repository.external_ids(db, household_id, [r.external_id for r in rows])
-    added = 0
+    # Two real identical purchases on one day share a fingerprint, so the 2nd, 3rd... copy in this
+    # import gets "-2", "-3". The 1st keeps the plain key, so re-importing a file still skips every row.
+    repeats: Counter[str] = Counter()
+    keyed = []
     for r in rows:
-        if r.external_id in seen:
+        repeats[r.external_id] += 1
+        n = repeats[r.external_id]
+        keyed.append((r, r.external_id if n == 1 else f"{r.external_id}-{n}"))
+    seen = await repository.external_ids(db, household_id, [key for _, key in keyed])
+    added = 0
+    for r, key in keyed:
+        if key in seen:
             continue
-        seen.add(r.external_id)
         db.add(
             Transaction(
                 household_id=household_id,
@@ -132,7 +140,7 @@ async def import_rows(
                 amount_cents=r.amount_cents,
                 description=r.description,
                 source=source,
-                external_id=r.external_id,
+                external_id=key,
             )
         )
         added += 1

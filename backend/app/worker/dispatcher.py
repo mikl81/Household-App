@@ -28,7 +28,10 @@ async def dispatch_outbox(ctx) -> int:
                 name = handler_name(fn)
                 # _job_id dedupes: a re-dispatch of the same row enqueues nothing new.
                 await redis.enqueue_job("handle_event", str(row.id), name, _job_id=f"{row.id}:{name}")
-            await redis.publish(household_channel(row.household_id), json.dumps(row.payload))
+            # Only what happened, never the data: any member (children too) can open the stream,
+            # so the app re-fetches through the role-checked routes instead.
+            note = json.dumps({"type": row.type, "id": str(row.id)})
+            await redis.publish(household_channel(row.household_id), note)
             row.dispatched_at = utcnow()
         await db.commit()
     return len(rows)

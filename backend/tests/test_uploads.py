@@ -1,3 +1,4 @@
+import json
 import uuid
 
 from app.core.db import SessionLocal
@@ -24,8 +25,10 @@ async def test_statement_picture_to_transactions(owner, drain):
 
     r = await owner.post(f"{base}/{upload_id}/confirm", json={"rows": [rows[0].model_dump(mode="json")]})
     assert r.json()["status"] == "confirmed"
-    await drain()
-    txs = (await owner.get(f"/api/h/{owner.hid}/budget/transactions", params={"month": "2026-12-01"})).json()
+    redis = await drain()
+    # The live stream any member can open must not carry budget data.
+    assert redis.published and all(json.loads(data).keys() == {"type", "id"} for _, data in redis.published)
+    txs =(await owner.get(f"/api/h/{owner.hid}/budget/transactions", params={"month": "2026-12-01"})).json()
     assert [(t["amount_cents"], t["source"]) for t in txs] == [(-4599, "statement_image")]
 
 

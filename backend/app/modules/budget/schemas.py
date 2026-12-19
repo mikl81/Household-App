@@ -3,6 +3,8 @@ from datetime import date
 
 from pydantic import BaseModel, ConfigDict, Field
 
+from app.core.recurrence import RRule
+
 from .models import AccountKind, TransactionSource
 
 
@@ -61,7 +63,7 @@ class RecurringBillIn(BaseModel):
     account_id: uuid.UUID
     category_id: uuid.UUID | None = None
     dtstart: date
-    rrule: str = Field(examples=["FREQ=MONTHLY;BYMONTHDAY=1"])
+    rrule: RRule = Field(examples=["FREQ=MONTHLY;BYMONTHDAY=1"])
     remind_days_before: int = 3
     autopost: bool = False
 

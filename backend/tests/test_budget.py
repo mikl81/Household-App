@@ -34,8 +34,9 @@ async def test_month_summary_feeds_pie_and_heatmap(owner):
 
 async def test_csv_import_dedupes(owner):
     base, acct, _ = await _setup(owner)
-    csv = b"date,description,amount\n2026-12-01,Coffee,-4.50\n2026-12-02,Pay,1000\n"
-    for expected in (2, 0):
+    # Two real coffees on one day are both kept; importing the file again adds nothing.
+    csv = b"date,description,amount\n2026-12-01,Coffee,-4.50\n2026-12-01,Coffee,-4.50\n2026-12-02,Pay,1000\n"
+    for expected in (3, 0):
         r = await owner.post(f"{base}/transactions/import-csv", data={"account_id": acct["id"]},
                              files={"file": ("t.csv", csv, "text/csv")})
         assert r.json()["imported"] == expected
