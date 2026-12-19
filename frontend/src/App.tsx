@@ -1,5 +1,6 @@
 import { DialogHost } from './components/DialogHost';
 import { Header } from './components/Header';
+import { PullToRefresh } from './components/PullToRefresh';
 import { Toasts } from './components/Toasts';
 import { BudgetPage } from './features/budget/BudgetPage';
 import { CalendarPage } from './features/calendar/CalendarPage';
@@ -24,6 +25,7 @@ function Shell() {
   return (
     <>
       <Header route={route} />
+      <PullToRefresh />
       <main className="wrap">
         <InstallHint />
         <Page />

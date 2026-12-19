@@ -25,7 +25,7 @@ src/
     ui.tsx               UI state: open pop-up, selected month, calendar mode, toasts
     useHeldTicks.ts      ticking in lists of unfinished things: a ticked row stays until Undo ends
     useRoute.ts          hash routing: #calendar, #events, #chores, #budget
-  components/            Header, Modal, DialogHost, Toasts, Tooltip, and the parts pages share
+  components/            Header, Modal, DialogHost, Toasts, Tooltip, PullToRefresh, and the parts pages share
                          (Status pills, People, ChoreIcon pictures, TypeIcon, MoneyCell)
   features/
     calendar/            month grid (a week list on phones), day and item pop-ups, add/edit form, colour wheel

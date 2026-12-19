@@ -470,6 +470,24 @@ dt{color:var(--mute)}dd{margin:0}
 .tip{position:fixed;pointer-events:none;background:var(--ink);color:var(--bg);font-size:13px;padding:6px 9px;border-radius:8px;z-index:40;display:none;max-width:220px}
 @media(max-width:600px){table{font-size:13px}}
 
+/* pull down to refresh: the page opens under the header, the ring fills as you pull, then spins */
+.ptr{height:var(--pull,0);overflow:hidden;display:flex;flex-direction:column;justify-content:flex-end;color:var(--ink);transition:height .25s cubic-bezier(.2,.8,.2,1)}
+.ptr.drag{transition:none}
+.ptr>div{flex:none;height:max(48px,var(--pull,0px));display:flex;align-items:center;justify-content:center;gap:12px;padding:0 16px;font-weight:600;font-size:16px;color:var(--mute)}
+.ptr:is(.ready,.loading,.failed)>div{color:var(--ink)}
+.ptr svg{flex:none;opacity:calc(.35 + .65*var(--p,0))}
+.ptr .track{stroke:var(--line)}
+.ptr .fill{stroke:var(--ink);stroke-dasharray:calc(100*var(--p,0)) 100;transform:rotate(-90deg);transform-origin:center}
+.ptr .arrow{stroke:var(--ink);transform-origin:center;transition:transform .2s cubic-bezier(.2,.8,.2,1)}
+.ptr.ready .arrow{transform:rotate(180deg)}
+.ptr.loading .fill{stroke-dasharray:30 100;animation:ptr-spin .8s linear infinite}
+.ptr:is(.loading,.failed) .arrow,.ptr.failed svg{display:none}
+@keyframes ptr-spin{from{transform:rotate(-90deg)}to{transform:rotate(270deg)}}
+.ptrdone{position:fixed;z-index:9;top:calc(var(--hdr,72px) + 10px);left:50%;transform:translateX(-50%);display:flex;align-items:center;gap:8px;padding:8px 16px 8px 12px;border-radius:99px;background:var(--ink);color:var(--bg);font-weight:600;font-size:15px;pointer-events:none;animation:ptr-done 1.8s both}
+@keyframes ptr-done{0%{opacity:0;transform:translate(-50%,-14px)}12%,80%{opacity:1;transform:translate(-50%,0)}100%{opacity:0;transform:translate(-50%,-6px)}}
+@media(prefers-reduced-motion:reduce){.ptr,.ptr .arrow{transition:none}.ptr.loading .fill{animation:ptr-fade 1.4s ease-in-out infinite}.ptrdone{animation:none}}
+@keyframes ptr-fade{50%{opacity:.3}}
+
 /* installed app on iPad / iPhone */
 html{-webkit-text-size-adjust:100%;-webkit-tap-highlight-color:transparent}
 body{overscroll-behavior-y:none}
