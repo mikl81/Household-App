@@ -1,6 +1,6 @@
 import { useEffect, useRef } from 'react';
 import { useNotifications } from '../features/notifications/useNotifications';
-import { addDays, MONTHS, parseDay, relDay, weekStartOf } from '../lib/dates';
+import { addDays, MONTHS, parseDay, relDay, shortDay, weekStartOf } from '../lib/dates';
 import { PHONE, useMedia } from '../lib/useMedia';
 import { useUi } from '../state/ui';
 import { ROUTES, type Route } from '../state/useRoute';
@@ -11,7 +11,7 @@ const LABELS: Record<Route, string> = { home: 'Home', calendar: 'Calendar', even
 const BY_MONTH: Route[] = ['calendar', 'budget'];
 
 /**
- * One date selector for every tab. It sits in the header so the chosen day (or month)
+ * One date selector for every tab but Home, which is always about today. It sits in the header so the chosen day (or month)
  * carries over when you switch tabs. Tapping the date opens the device's date picker.
  */
 function DateSelector({ route }: { route: Route }) {
@@ -71,6 +71,20 @@ function DateSelector({ route }: { route: Route }) {
   );
 }
 
+function TodayLabel() {
+  const { today } = useUi();
+  return (
+    <div className="datesel">
+      <p className="dlabel fixed">
+        <span>
+          <small>Today</small>
+          {shortDay(today)}
+        </span>
+      </p>
+    </div>
+  );
+}
+
 /** "Dec 13 – 19", or "Dec 27 – Jan 2" across two months. */
 function weekLabel(start: string) {
   const a = parseDay(start);
@@ -112,7 +126,7 @@ export function Header({ route }: { route: Route }) {
             Household
           </a>
         </h1>
-        <DateSelector route={route} />
+        {route === 'home' ? <TodayLabel /> : <DateSelector route={route} />}
         <nav aria-label="Sections">
           {ROUTES.map((r) => (
             <a key={r} href={`#${r}`} aria-current={r === route ? 'page' : undefined}>

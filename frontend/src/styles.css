@@ -36,6 +36,7 @@ header h1{font-size:22px}
 .dlabel small{display:block;font:600 12px Inter,sans-serif;opacity:.75;letter-spacing:.02em}
 .dlabel input{position:absolute;inset:0;opacity:0;width:100%;cursor:pointer;border:0}
 .dlabel:hover{background:light-dark(#0001,#fff1)}
+.dlabel.fixed{cursor:default;margin:0;background:none}
 .dlabel:focus-within{outline:3px solid var(--c1);outline-offset:2px}
 .hbtns{display:flex;gap:8px}
 header button.icon{width:44px;padding:0;display:grid;place-items:center}
@@ -116,7 +117,9 @@ header button{border-color:currentColor;background:transparent;color:inherit}
 .inc{color:var(--pos)}
 /* phones show one week as a list (lib/useMedia.ts decides when), so nothing is cut short */
 .week{list-style:none;margin:0 0 16px;padding:0;display:flex;flex-direction:column;gap:10px}
-.wday{border:1px solid var(--line);border-radius:14px;padding:4px 8px 8px;background:var(--panel);scroll-margin-top:0}
+.wday{border:1px solid var(--line);border-radius:14px;padding:4px 8px 8px;background:var(--panel);
+ /* stops closer to the header than the gap between days, so no edge of the day before shows under it */
+ scroll-margin-top:-6px}
 .wday.today{border:2px solid var(--ink);padding:3px 7px 7px}
 .whead{display:flex;align-items:center;gap:4px}
 .wopen{flex:1;display:flex;align-items:center;gap:10px;min-height:52px;border:0;background:none;text-align:left;padding:4px}

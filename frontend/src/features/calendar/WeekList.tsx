@@ -25,8 +25,21 @@ export function WeekList({ label, shade }: Props) {
 
   // Open on the chosen day, so on a Friday today isn't five days down. Sunday needs no scrolling.
   useEffect(() => {
-    if (day === start) window.scrollTo(0, 0);
-    else dayRef.current?.scrollIntoView();
+    const align = () => (day === start ? window.scrollTo(0, 0) : dayRef.current?.scrollIntoView());
+    align();
+    // Fonts and banners that arrive late move the list, and Safari doesn't hold its place. So keep
+    // the day lined up for a moment, or until someone touches the page.
+    const ro = new ResizeObserver(align);
+    document.querySelectorAll('body > #root > header, main').forEach((el) => ro.observe(el));
+    const stop = () => ro.disconnect();
+    const timer = window.setTimeout(stop, 2000);
+    const signs = ['pointerdown', 'touchstart', 'wheel', 'keydown'] as const;
+    signs.forEach((s) => window.addEventListener(s, stop, { once: true, passive: true }));
+    return () => {
+      stop();
+      window.clearTimeout(timer);
+      signs.forEach((s) => window.removeEventListener(s, stop));
+    };
   }, [day, start]);
 
   return (

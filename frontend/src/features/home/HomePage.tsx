@@ -2,7 +2,7 @@ import type { CSSProperties, ReactNode } from 'react';
 import { isCheckable, itemColor } from '../../data/constants';
 import { billsToCome, budgetsIn, byDateTime, householdPeople, isFor, OVERDUE_BILL_DAYS, spentByCategory } from '../../data/selectors';
 import type { Item } from '../../data/types';
-import { addDays, hm, monthKey, parseDay, relDay, shortDay, to24, toDayKey } from '../../lib/dates';
+import { addDays, hm, monthKey, parseDay, relDay, shortDay, to24 } from '../../lib/dates';
 import { money } from '../../lib/money';
 import { STALE_MS, useHousehold } from '../../state/household';
 import { useUi } from '../../state/ui';
@@ -82,16 +82,11 @@ function Freshness({ now }: { now: Date }) {
 
 export function HomePage() {
   const { items, transactions, budgets: plan, categories, members, sync } = useHousehold();
-  const { setDialog, now: realNow, day, isToday } = useUi();
+  const { setDialog, now, today } = useUi();
   const setDone = useSetDone();
-  // The dashboard describes the day picked in the header (today by default; the clock
-  // re-reads every minute and on wake, so a shared iPad left open never shows yesterday).
-  // A past day counts as over, so anything unticked is late; a future day hasn't started.
-  const today = day;
-  const realToday = toDayKey(realNow);
-  const now = isToday ? realNow : day < realToday ? new Date(parseDay(day).getTime() + 864e5 - 6e4) : parseDay(day);
+  // The dashboard is always about today, whatever day is picked on the other tabs. The clock
+  // re-reads every minute and on wake, so a shared iPad left open never shows yesterday.
   const nowHm = hm(now);
-  const dayName = isToday ? 'Today' : /^(Tomorrow|Yesterday)$/.test(relDay(day, realToday)) ? relDay(day, realToday) : shortDay(day).split(',')[0];
   const open = (id: number) => () => setDialog({ kind: 'item', id });
 
   // Money: this month's spending against the budget and against the calendar.
@@ -105,8 +100,8 @@ export function HomePage() {
   const spent = categories.reduce((a, c) => a + spentBy[c], 0);
   const hasBudget = budget > 0;
   const left = budget - spent;
-  // The same sum as the Budget page: this month and later still owe their unpaid bills; a past month is over.
-  const owed = mk < monthKey(realNow) ? [] : billsToCome(items, transactions, mk);
+  // The same sum as the Budget page: what's left also has to cover this month's unpaid bills.
+  const owed = billsToCome(items, transactions, mk);
   const owedTotal = owed.reduce((a, b) => a + (b.amount ?? 0), 0);
   const after = left - owedTotal;
   const short = hasBudget && left >= 0 && after < 0;
@@ -206,17 +201,17 @@ export function HomePage() {
 
   return (
     <div className={`dash ${level}`}>
-      <Freshness now={realNow} />
+      <Freshness now={now} />
       <section className="dhead">
         <div>
           <p className="ddate">
-            {isToday ? '' : day > realToday ? 'Looking ahead · ' : 'Looking back · '}Updated {clock(sync.syncedAt)}
+            Updated {clock(sync.syncedAt)}
           </p>
           <h2>
             {headline[0]} <em>{headline[1]}</em>
           </h2>
         </div>
-        <p>{reasons.length ? reasons.join(' ') : `Money, bills, chores and ${isToday ? 'today' : 'the day'} all look fine.`}</p>
+        <p>{reasons.length ? reasons.join(' ') : 'Money, bills, chores and today all look fine.'}</p>
       </section>
 
       <div className="drows">
@@ -326,7 +321,7 @@ export function HomePage() {
 
 
         <Row
-          name={dayName}
+          name="Today"
           id="today"
           href="#events"
           icon={<><rect x="3" y="5" width="18" height="16" rx="2" /><path d="M3 10h18M8 3v4M16 3v4" /></>}
@@ -358,7 +353,7 @@ export function HomePage() {
               {todays.length > 6 && <li className="dmore"><a href="#events">+{todays.length - 6} more</a></li>}
             </ul>
           ) : (
-            <p className="dmeta">Nothing is on the calendar {isToday ? 'today' : 'this day'}.</p>
+            <p className="dmeta">Nothing is on the calendar today.</p>
           )}
         </Row>
       </div>
