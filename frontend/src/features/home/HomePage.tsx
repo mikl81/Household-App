@@ -1,6 +1,6 @@
 import type { CSSProperties, ReactNode } from 'react';
 import { isCheckable, itemColor } from '../../data/constants';
-import { budgetsIn, byDateTime, householdPeople, isFor, OVERDUE_BILL_DAYS, spentByCategory } from '../../data/selectors';
+import { billsToCome, budgetsIn, byDateTime, householdPeople, isFor, OVERDUE_BILL_DAYS, spentByCategory } from '../../data/selectors';
 import type { Item } from '../../data/types';
 import { addDays, hm, monthKey, parseDay, relDay, shortDay, to24, toDayKey } from '../../lib/dates';
 import { money } from '../../lib/money';
@@ -105,13 +105,18 @@ export function HomePage() {
   const spent = categories.reduce((a, c) => a + spentBy[c], 0);
   const hasBudget = budget > 0;
   const left = budget - spent;
+  // The same sum as the Budget page: this month and later still owe their unpaid bills; a past month is over.
+  const owed = mk < monthKey(realNow) ? [] : billsToCome(items, transactions, mk);
+  const owedTotal = owed.reduce((a, b) => a + (b.amount ?? 0), 0);
+  const after = left - owedTotal;
+  const short = hasBudget && left >= 0 && after < 0;
   const spentPct = hasBudget ? spent / budget : 0;
   const hot = categories.filter((c) => budgetOf(c) > 0 && spentBy[c] / budgetOf(c) > monthPct + 0.1).sort(
     (a, b) => spentBy[b] / budgetOf(b) - spentBy[a] / budgetOf(a),
   );
-  const moneyLevel: Level = !hasBudget ? 'ok' : left < 0 ? 'bad' : spentPct > monthPct + 0.05 ? 'warn' : 'ok';
-  const moneyVerdict = !hasBudget ? 'No budget set' : { ok: 'On pace', warn: 'A bit fast', bad: 'Over budget' }[moneyLevel];
-  const moneyStatus: StatusIcon = !hasBudget ? 'info' : ({ ok: 'check', warn: 'fast', bad: 'alert' } as const)[moneyLevel];
+  const moneyLevel: Level = !hasBudget ? 'ok' : left < 0 ? 'bad' : short || spentPct > monthPct + 0.05 ? 'warn' : 'ok';
+  const moneyVerdict = !hasBudget ? 'No budget set' : short ? 'Bills not covered' : { ok: 'On pace', warn: 'A bit fast', bad: 'Over budget' }[moneyLevel];
+  const moneyStatus: StatusIcon = !hasBudget ? 'info' : short ? 'alert' : ({ ok: 'check', warn: 'fast', bad: 'alert' } as const)[moneyLevel];
   const daysLeft = daysInMonth - now.getDate() + 1;
 
   // Bills: unpaid ones only. Past-due bills come first, then the next two weeks.
@@ -190,7 +195,8 @@ export function HomePage() {
   const headline = { bad: ['Needs', 'attention'], warn: ['Mostly', 'on track'], ok: ['All', 'on track'] }[level];
   const reasons = [
     hasBudget && left < 0 && `Spending is ${money(-left)} over the month's budget.`,
-    moneyLevel === 'warn' && 'Spending is a little ahead of the month.',
+    short && `The month's budget is ${money(-after)} short once bills are paid.`,
+    moneyLevel === 'warn' && !short && 'Spending is a little ahead of the month.',
     pastDue.length && `${plural(pastDue.length, 'bill')} past due.`,
     dueToday.length && `${plural(dueToday.length, 'bill')} due today.`,
     dueTomorrow.length && `${plural(dueTomorrow.length, 'bill')} due tomorrow.`,
@@ -221,8 +227,8 @@ export function HomePage() {
           level={moneyLevel}
           status={moneyStatus}
           verdict={moneyVerdict}
-          figure={money(hasBudget ? Math.abs(left) : spent)}
-          note={!hasBudget ? 'spent this month' : left < 0 ? `over the ${money(budget)} budget` : `left of ${money(budget)} this month`}
+          figure={money(hasBudget ? Math.abs(left < 0 ? left : after) : spent)}
+          note={!hasBudget ? 'spent this month' : left < 0 ? `over the ${money(budget)} budget` : short ? 'short after bills' : owedTotal ? 'left after bills this month' : `left of ${money(budget)} this month`}
         >
           {hasBudget ? (
             <>
@@ -236,7 +242,8 @@ export function HomePage() {
               </div>
               <p className="dmeta">
                 {Math.round(spentPct * 100)}% spent, {Math.round(monthPct * 100)}% of the month gone.{' '}
-                {left > 0 && `About ${money(left / daysLeft)} a day for the ${plural(daysLeft, 'day')} left. `}
+                {owedTotal > 0 && `${plural(owed.length, 'bill')} worth ${money(owedTotal)} still to be paid. `}
+                {after > 0 && `About ${money(after / daysLeft)} a day for the ${plural(daysLeft, 'day')} left. `}
                 {hot.length > 0 && `${hot.slice(0, 2).join(' and ')} ${hot.length > 1 ? 'are' : 'is'} running highest.`}
               </p>
             </>
