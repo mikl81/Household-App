@@ -123,15 +123,20 @@ export function EventsPage() {
 function EventCard({ i }: { i: Item }) {
   const { setDialog } = useUi();
   return (
-    <button className="evc" style={{ ['--k' as string]: itemColor(i) }} onClick={() => setDialog({ kind: 'item', id: i.id })}>
+    <button className={`evc${i.notes ? ' hasnotes' : ''}`} style={{ ['--k' as string]: itemColor(i) }} onClick={() => setDialog({ kind: 'item', id: i.id })}>
       <span className="pic"><TypeIcon type="event" size={24} /></span>
       <time>{i.time || 'All day'}</time>
       <span className="etext">
         <b>{i.title}</b>
         {i.where && <small>{i.where}</small>}
-        {i.notes && <small>{i.notes}</small>}
         <People who={i.who} />
       </span>
+      {i.notes && (
+        <span className="enotes">
+          <em>Notes</em>
+          {i.notes}
+        </span>
+      )}
     </button>
   );
 }
