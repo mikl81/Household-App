@@ -76,7 +76,7 @@ async def test_session_window_slides_on_reads(owner):
 
 async def test_new_household_gets_its_starter_categories(client):
     c = client()
-    body = {"name": "Home", "member_name": "Sam", "password": "long enough", "starter_categories": ["Rent", "Food"]}
+    body = {"name": "Home", "member_name": "Sam", "password": "long enough", "starter_categories": ["Rent", "Food", "Food", "Income"]}
     hid = (await c.post("/api/households", json=body)).json()["household"]["id"]
     assert [x["name"] for x in (await c.get(f"/api/h/{hid}/budget/categories")).json()] == ["Rent", "Food"]
     assert [a["amount_cents"] for a in (await c.get(f"/api/h/{hid}/budget/amounts")).json()] == [0, 0]
@@ -86,7 +86,7 @@ async def test_adding_a_removed_member_brings_them_back(owner, sign_in):
     ava = (await owner.post("h/members", json={"name": "Ava", "password": "ava's pass"})).json()
     await owner.delete(f"h/members/{ava['id']}")
     back = await owner.post("h/members", json={"name": "ava"})
-    assert back.status_code == 201 and back.json() == ava
+    assert back.status_code == 201 and back.json() == {**ava, "name": "ava"}  # spelt as it was typed this time
     await sign_in("Ava", "ava's pass")
 
 

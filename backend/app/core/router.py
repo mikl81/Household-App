@@ -157,6 +157,7 @@ async def add_member(
     )
     if removed is not None:
         removed.removed_at = None
+        removed.name = name
         if body.password:
             removed.password_hash = hash_password(body.password)
         await db.commit()

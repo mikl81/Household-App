@@ -47,7 +47,8 @@ export async function api<T = void>(method: Method, path: string, body?: unknown
   try {
     data = text ? JSON.parse(text) : undefined;
   } catch {
-    // Not the backend: a web page from whatever stands in for it.
+    // A crash in the backend answers in plain text. Anything else is a web page from whatever stands in for it.
+    if (res.status === 500) throw new ApiError(500, 'Something went wrong in the app. Try again in a minute.');
     throw new ApiError(res.ok ? 502 : res.status, "Can't reach the app. Try again in a minute.");
   }
   if (!res.ok) {

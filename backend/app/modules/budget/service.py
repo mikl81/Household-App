@@ -53,7 +53,9 @@ async def add_category(db: AsyncSession, caller: Caller, body: CategoryIn) -> Ca
 
 
 async def add_starter_categories(db: AsyncSession, household_id: uuid.UUID, names: list[str]) -> None:
-    rows = [Category(household_id=household_id, name=n, sort_order=i + 1) for i, n in enumerate(names)]
+    # One of each, as the database insists, and never the built-in Income.
+    unique = {n.strip().lower(): n.strip() for n in names if n.strip() and n.strip().lower() != INCOME.lower()}
+    rows = [Category(household_id=household_id, name=n, sort_order=i + 1) for i, n in enumerate(unique.values())]
     db.add_all(rows)
     await db.flush()
     db.add_all(BudgetAmount(category_id=c.id, from_month=None, amount_cents=0) for c in rows)
