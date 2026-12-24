@@ -31,6 +31,13 @@ class CategoryOut(BaseModel):
     sort_order: int
 
 
+class CategoryUsage(BaseModel):
+    """How much is filed under a category, across every month."""
+
+    transactions: int
+    bills: int
+
+
 class AmountIn(BaseModel):
     from_month: Month = Field(description="Any day in the month; empty = from the start")
     amount_cents: int = Field(ge=0)

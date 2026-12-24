@@ -12,12 +12,12 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from app.core.config import get_settings
 from app.core.db import utcnow
 from app.core.deps import Caller
-from app.core.events import EventEnvelope, EventTypes, publish
+from app.modules.budget import service as budget
+from app.modules.budget.schemas import TransactionIn
 
 from . import repository
 from .models import Upload, UploadStatus
 from .readers import StatementReader
-from .schemas import KeptRow
 
 ALLOWED_TYPES = {"image/png", "image/jpeg", "image/webp", "image/heic", "application/pdf"}
 
@@ -69,21 +69,16 @@ async def _get(db: AsyncSession, caller: Caller, upload_id: uuid.UUID) -> Upload
     return upload
 
 
-async def add(db: AsyncSession, caller: Caller, upload_id: uuid.UUID, rows: list[KeptRow]) -> Upload:
-    """Send the rows the person kept to the budget. The found rows are cleared: they now live as transactions."""
+async def add(db: AsyncSession, caller: Caller, upload_id: uuid.UUID, rows: list[TransactionIn]) -> Upload:
+    """Turn the rows the person kept into transactions and clear the found rows, in one save.
+
+    If a row is refused nothing changes, so the rows are still there to fix and add again.
+    """
     upload = await _get(db, caller, upload_id)
     if upload.status != UploadStatus.ready:
         raise HTTPException(status.HTTP_409_CONFLICT, f"Upload is {upload.status.value}")
-    known = await repository.category_ids(db, caller.household_id)
-    if any(not r.is_income and r.category_id not in known for r in rows):
-        raise HTTPException(422, "Category not found")
+    await budget.add_transactions(db, caller.household_id, rows, caller.member_id, upload_id=upload.id)
     upload.status, upload.found = UploadStatus.added, []
-    await publish(db, EventEnvelope(
-        type=EventTypes.STATEMENT_REVIEWED,
-        household_id=caller.household_id,
-        actor_member_id=caller.member_id,
-        payload={"upload_id": str(upload.id), "rows": [r.model_dump(mode="json") for r in rows]},
-    ))
     await db.commit()
     return upload
 

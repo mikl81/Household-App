@@ -22,7 +22,7 @@ function CloseX() {
 }
 
 /** One item, led by its answer: what kind, whose, and whether it is done, late or paid. */
-export function ItemDialog({ id }: { id: number }) {
+export function ItemDialog({ id }: { id: string }) {
   const { items } = useHousehold();
   const { setDialog, today, now } = useUi();
   const setDone = useSetDone();

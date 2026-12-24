@@ -1,6 +1,6 @@
 # Household app: React front end
 
-The clickable front end of the Household App, built with React 19, TypeScript and Vite. It runs on sample data in the browser; nothing is saved yet. It covers the calendar, Events and Chores pages, budget, statement upload and the count of what needs attention on each tab, with the same look as the static prototype at the repo root.
+The clickable front end of the Household App, built with React 19, TypeScript and Vite. It shows and saves the household's data through the backend. It covers the calendar, Events and Chores pages, budget, statement upload and the count of what needs attention on each tab, with the same look as the static prototype at the repo root.
 
 ## Run it
 
@@ -18,13 +18,13 @@ Other scripts: `npm run build` (type-checks, then builds into `dist/`), `npm run
 src/
   main.tsx, App.tsx      entry point and page shell (header, page, pop-ups, toasts)
   styles.css             all styles (shared with the static prototype)
-  lib/                   date and money helpers (dates are local YYYY-MM-DD keys, money is integer cents)
-  data/                  types, constants, sample data, selectors
+  lib/                   API calls, date and money helpers (dates are local YYYY-MM-DD keys, money is integer cents)
+  data/                  types, constants, selectors, and remote.ts (what the backend sends)
   state/
     household.tsx        data store: items, transactions, budgets, categories and their actions
     ui.tsx               UI state: open pop-up, selected month, calendar mode, toasts
     useHeldTicks.ts      ticking in lists of unfinished things: a ticked row stays until Undo ends
-    session.tsx          who is signed in on this device (a stand-in: any password works)
+    session.tsx          who is signed in on this device (asked of the backend when the app opens)
     useRoute.ts          hash routing: #calendar, #events, #chores, #budget
   components/            Header, Modal, DialogHost, Toasts, Tooltip, PullToRefresh, and the parts pages share
                          (Status pills, People, ChoreIcon pictures, TypeIcon, MoneyCell)
@@ -33,15 +33,19 @@ src/
     events/              Events page
     chores/              Chores page: filter by person, today first, missed, coming up
     budget/              budget page, bills, editable tables, category pop-up, pie chart, heat map
-    signin/              sign-in screen, shown while no one is signed in
-    upload/              statement upload (reading is simulated)
+    signin/              sign-in screen and first-time household setup
+    upload/              statement upload: check what was read, then add it
 ```
 
-## Connecting the backend later
+## How it talks to the backend
 
-The store in `state/household.tsx` is the one place data changes. Its actions (`addItem`, `updateItem`, `setDone`, `addTransactions`, `updateTransaction`, `deleteTransaction`, `setBudget`, `addCategory`, `renameCategory`, `removeCategory`) map onto the FastAPI modules in the architecture doc (`/api/h/{household_id}/calendar`, `/chores`, `/budget`). Budgets are stored by the month each amount starts in (`BudgetPlan` in `data/types.ts`), so a change never alters earlier months; read one month with `budgetsIn()`. Swap the in-memory reducer for API calls and replace `createSampleData()` with fetched data. The upload dialog's simulated reading becomes a call to the budget module's import endpoint. `useAttention()` in `state/useAttention.ts` works out the count on each tab from the same data.
+`npm run dev` and `npm run preview` forward `/api` to `http://localhost:8000`, as `nginx.conf` does in production. Start the backend first (see `../backend/README.md`).
 
-Sign-in is only a look and feel for now. `state/session.tsx` signs Michael in on first open and accepts any name with any password, so it protects nothing. Settings > Account has Sign out. Swap its `signIn` and `signOut` for API calls when accounts exist.
+- `lib/api.ts` makes every call. `data/remote.ts` holds the shapes the backend sends and turns them into the ones the screens use.
+- `state/session.tsx` asks `/api/auth/me` who is signed in when the app opens. Nothing about the person is kept on the device.
+- `state/household.tsx` is the one place data changes. Edits show at once and are taken back, with a message, if the server refuses them. New things appear once the server has saved them, so a form stays open if saving fails. All calls go through one queue, so a refresh can't undo a change halfway.
+- Items and transactions are fetched a calendar year at a time, as you move around. Everything is fetched again every 5 minutes, when the app comes back to the front, and when the device comes back online.
+- Budgets are stored by the month each amount starts in (`BudgetPlan` in `data/types.ts`), so a change never alters earlier months; read one month with `budgetsIn()`. `useAttention()` works out the count on each tab from the same data.
 
 ## Installing on iPad (PWA)
 

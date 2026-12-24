@@ -1,31 +1,88 @@
-import { createContext, useCallback, useContext, useMemo, useState, type ReactNode } from 'react';
-import { SAMPLE_MEMBERS } from '../data/constants';
+import { createContext, useCallback, useContext, useEffect, useMemo, useState, type ReactNode } from 'react';
+import { DEFAULT_CATEGORIES } from '../data/types';
+import { api, ApiError, setCsrfToken } from '../lib/api';
 
-const KEY = 'household.user';
+/** The shortest password the backend takes. */
+export const MIN_PASSWORD = 8;
+
+interface SignedIn {
+  member: { id: string; name: string };
+  household: { id: string; name: string };
+}
+type Remote = SignedIn & { csrf_token: string };
+
+/** checking: asking the server. unreachable: it didn't answer, so who is signed in isn't known yet. */
+type Status = 'checking' | 'unreachable' | 'out' | 'in';
 
 /**
- * Who is signed in on this device. This is a stand-in until the backend has accounts: any password
- * is accepted, the password is never kept, and nothing is protected by it. With the API connected,
- * signIn() and signOut() become calls to it.
- *
- * Stored: a name, or '' after signing out. Nothing stored yet means the sample household's first
- * person (Michael) is signed in, so the app opens straight to Home.
+ * Who is signed in on this device. The server keeps the session in a cookie the app can't read, so
+ * the app asks for it when it opens. Nothing about the person is stored on the device.
  */
 function useSessionState() {
-  const [user, setUser] = useState<string | null>(() => (localStorage.getItem(KEY) ?? SAMPLE_MEMBERS[0]) || null);
+  const [status, setStatus] = useState<Status>('checking');
+  const [who, setWho] = useState<SignedIn | null>(null);
+  /** Said on the sign-in screen when the app, not the person, ended the session. */
+  const [notice, setNotice] = useState('');
 
-  const signIn = useCallback((name: string) => {
-    localStorage.setItem(KEY, name);
-    setUser(name);
+  const enter = useCallback((r: Remote) => {
+    setCsrfToken(r.csrf_token);
+    // The same person again changes nothing, so a refresh doesn't redraw everything.
+    setWho((w) => (w && w.member.id === r.member.id && w.member.name === r.member.name && w.household.id === r.household.id ? w : { member: r.member, household: r.household }));
+    setNotice('');
+    setStatus('in');
   }, []);
-  const signOut = useCallback(() => {
-    localStorage.setItem(KEY, '');
+  const leave = useCallback((why = '') => {
+    setCsrfToken('');
     // The next person starts on Home, not on the tab that was left open.
     window.location.hash = 'home';
-    setUser(null);
+    setWho(null);
+    setNotice(why);
+    setStatus('out');
   }, []);
 
-  return useMemo(() => ({ user, signIn, signOut }), [user, signIn, signOut]);
+  /** The server no longer accepts this device's session. */
+  const expire = useCallback(() => leave('You were signed out. Sign in again to carry on.'), [leave]);
+  /** Confirms the session and renews it. Throws like any other call. */
+  const renew = useCallback(async () => enter(await api<Remote>('GET', 'auth/me')), [enter]);
+  const check = useCallback(async () => {
+    setStatus('checking');
+    try {
+      await renew();
+    } catch (e) {
+      if (e instanceof ApiError && e.status === 401) setStatus('out');
+      else setStatus('unreachable');
+    }
+  }, [renew]);
+  useEffect(() => void check(), [check]);
+
+  const signIn = useCallback(async (name: string, password: string) => enter(await api<Remote>('POST', 'auth/sign-in', { name, password })), [enter]);
+  const createHousehold = useCallback(
+    async (name: string, memberName: string, password: string) =>
+      enter(
+        await api<Remote>('POST', 'households', {
+          name,
+          member_name: memberName,
+          password,
+          timezone: Intl.DateTimeFormat().resolvedOptions().timeZone,
+          starter_categories: DEFAULT_CATEGORIES,
+        }),
+      ),
+    [enter],
+  );
+  /** Throws when the server can't be told, because the device would still be signed in. */
+  const signOut = useCallback(async () => {
+    try {
+      await api('POST', 'auth/sign-out');
+    } catch (e) {
+      if (!(e instanceof ApiError && e.status === 401)) throw e;
+    }
+    leave();
+  }, [leave]);
+
+  return useMemo(
+    () => ({ status, user: who?.member.name ?? '', memberId: who?.member.id ?? '', household: who?.household ?? null, notice, check, renew, expire, signIn, createHousehold, signOut }),
+    [status, who, notice, check, renew, expire, signIn, createHousehold, signOut],
+  );
 }
 
 type Session = ReturnType<typeof useSessionState>;

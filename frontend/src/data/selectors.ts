@@ -58,7 +58,7 @@ export function billsToCome(items: Item[], tx: Transaction[], mk: string): Item[
     });
 }
 
-const EVERYONE = /^(everyone|all)$/i;
+export const EVERYONE = /^(everyone|all)$/i;
 /** The names in an item's Who: "Michael, Jordan" -> ["Michael", "Jordan"]. */
 export const splitWho = (who: string) => who.split(/\s*(?:,|&|\band\b)\s*/i).map((w) => w.trim()).filter(Boolean);
 

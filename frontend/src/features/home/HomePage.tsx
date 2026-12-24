@@ -160,7 +160,7 @@ export function HomePage() {
   // The dashboard is always about today, whatever day is picked on the other tabs. The clock
   // re-reads every minute and on wake, so a shared iPad left open never shows yesterday.
   const nowHm = hm(now);
-  const open = (id: number) => () => setDialog({ kind: 'item', id });
+  const open = (id: string) => () => setDialog({ kind: 'item', id });
 
   // Money: this month's spending against the budget and against the calendar.
   const mk = monthKey(now);

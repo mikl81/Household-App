@@ -2,7 +2,7 @@ import { useState, type FormEvent } from 'react';
 import { applyTheme, getTheme, type Theme } from '../../lib/theme';
 import { isFor } from '../../data/selectors';
 import { hasName, useHousehold } from '../../state/household';
-import { useSession } from '../../state/session';
+import { MIN_PASSWORD, useSession } from '../../state/session';
 import { Avatar } from '../../components/People';
 import { addDays, parseDay } from '../../lib/dates';
 import { useUi } from '../../state/ui';
@@ -22,6 +22,7 @@ export function SettingsDialog() {
   const { sync } = useHousehold();
   const { user, signOut } = useSession();
   const [theme, setTheme] = useState(getTheme);
+  const [signOutError, setSignOutError] = useState('');
 
   return (
     <div className="settings">
@@ -35,8 +36,9 @@ export function SettingsDialog() {
             {user}
             <small>Signed in on this device</small>
           </span>
-          <button onClick={signOut}>Sign out</button>
+          <button onClick={() => signOut().catch(() => setSignOutError("You're still signed in: the app can't be reached. Check your connection and try again."))}>Sign out</button>
         </div>
+        <p className="err" role="alert">{signOutError}</p>
       </section>
 
       <section>
@@ -68,9 +70,9 @@ export function SettingsDialog() {
       <section>
         <h3>Data</h3>
         <p className="note" style={{ margin: '0 0 10px' }}>
-          {sync.online ? `Last updated at ${clock(sync.syncedAt)}.` : `Offline. Showing what was saved at ${clock(sync.syncedAt)}.`}
+          {sync.online ? `${sync.failed ? "Couldn't refresh. " : ''}Last updated at ${clock(sync.syncedAt)}.` : `Offline. Showing what was saved at ${clock(sync.syncedAt)}.`}
         </p>
-        <button onClick={sync.refresh} disabled={!sync.online}>Refresh now</button>
+        <button onClick={() => void sync.refresh()} disabled={!sync.online}>Refresh now</button>
       </section>
 
       <div className="row" style={{ justifyContent: 'flex-end' }}>
@@ -80,23 +82,29 @@ export function SettingsDialog() {
   );
 }
 
-/** Who lives here. Names fill the Who list on new items and the per-person chore views. */
+/** Who lives here. Names fill the Who list on new items and the per-person chore views; a password lets someone sign in. */
 function Members() {
-  const { members, items, addMember, removeMember } = useHousehold();
+  const { members, canSignIn, items, addMember, removeMember } = useHousehold();
+  const { user } = useSession();
   const { today, toast } = useUi();
   const weekStart = addDays(today, -parseDay(today).getDay());
   const weekEnd = addDays(weekStart, 6);
   const [name, setName] = useState('');
   const [error, setError] = useState('');
+  const [editing, setEditing] = useState<string | null>(null);
 
-  const add = (e: FormEvent) => {
+  const add = async (e: FormEvent) => {
     e.preventDefault();
     const n = name.trim();
     if (!n) return setError('Type a name first.');
     if (hasName(members, n)) return setError(`${n} is already in the household.`);
-    addMember(n);
+    // Emptied first, so the next name can be typed while this one saves.
     setName('');
     setError('');
+    if (!(await addMember(n))) {
+      setName((x) => x || n);
+      setError(`${n} wasn't saved. Try again.`);
+    }
   };
 
   const choresFor = (m: string) =>
@@ -114,9 +122,16 @@ function Members() {
                 <span className="avatar" aria-hidden="true">{m.slice(0, 1).toUpperCase()}</span>
                 <span>
                   {m}
-                  <small>{open ? `${open} chore${open > 1 ? 's' : ''} this week` : 'No chores this week'}</small>
+                  <small>
+                    {open ? `${open} chore${open > 1 ? 's' : ''} this week` : 'No chores this week'}
+                    {!canSignIn.includes(m) && " · Can't sign in yet"}
+                  </small>
                 </span>
-                <button
+                <button className="ghost" aria-expanded={editing === m} onClick={() => setEditing(editing === m ? null : m)}>
+                  {canSignIn.includes(m) ? 'Change password' : 'Set password'}
+                  <span className="sr-only"> for {m}</span>
+                </button>
+                {m !== user && <button
                   className="ghost"
                   onClick={() => {
                     removeMember(m);
@@ -125,7 +140,8 @@ function Members() {
                   aria-label={`Remove ${m} from the household`}
                 >
                   Remove
-                </button>
+                </button>}
+                {editing === m && <PasswordForm name={m} onClose={() => setEditing(null)} />}
               </li>
             );
           })}
@@ -150,5 +166,43 @@ function Members() {
       <p className="err" id="new-member-err" role="alert">{error}</p>
       <p className="note" style={{ margin: 0 }}>Removing someone keeps their past items on the calendar.</p>
     </section>
+  );
+}
+
+/** Sets the password one person signs in with. */
+function PasswordForm({ name, onClose }: { name: string; onClose: () => void }) {
+  const { setPassword } = useHousehold();
+  const { toast } = useUi();
+  const [value, setValue] = useState('');
+  const [error, setError] = useState('');
+
+  const submit = async (e: FormEvent) => {
+    e.preventDefault();
+    if (value.length < MIN_PASSWORD) return setError(`Use at least ${MIN_PASSWORD} characters.`);
+    if (!(await setPassword(name, value))) return setError("It wasn't saved. Try again.");
+    onClose();
+    toast({ type: 'chore', label: 'Household', title: 'Password saved', body: `${name} can sign in with their name and this password.` });
+  };
+
+  return (
+    <form className="addmember" onSubmit={submit} noValidate>
+      <label className="sr-only" htmlFor="member-password">New password for {name}</label>
+      <input
+        id="member-password"
+        type="password"
+        value={value}
+        onChange={(e) => {
+          setValue(e.target.value);
+          setError('');
+        }}
+        placeholder="New password"
+        autoComplete="new-password"
+        autoFocus
+        aria-invalid={!!error}
+        aria-describedby="member-password-err"
+      />
+      <button type="submit">Save</button>
+      <p className="err" id="member-password-err" role="alert">{error}</p>
+    </form>
   );
 }

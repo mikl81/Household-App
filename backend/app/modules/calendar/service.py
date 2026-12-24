@@ -102,14 +102,17 @@ async def update(db: AsyncSession, caller: Caller, item_id: uuid.UUID, body: Ite
     item = await _get(db, caller, item_id)
     targets = await repository.rest_of_series(db, caller.household_id, item) if series else [item]
     changes = body.model_dump(include=body.model_fields_set - {"people"})
-    for t in targets:
-        for k, v in changes.items():
-            if k == "date" and t is not item:
-                continue
-            setattr(t, k, v)
-        if body.people is not None:
-            t.people = await _people(db, caller, body.people)
-        await _check(db, caller, t)
+    # The lookups below would otherwise save an item halfway through its change, such as an event
+    # that still has its bill amount, which the database refuses.
+    with db.no_autoflush:
+        for t in targets:
+            for k, v in changes.items():
+                if k == "date" and t is not item:
+                    continue
+                setattr(t, k, v)
+            if body.people is not None:
+                t.people = await _people(db, caller, body.people)
+            await _check(db, caller, t)
     await db.commit()
     return targets
 

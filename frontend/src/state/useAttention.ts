@@ -50,7 +50,7 @@ function tally(parts: [Item[], Reason][], notes: string[] = []): Attention {
 }
 
 /** Why this item is counted on a tab, or undefined when it isn't. */
-export const reasonFor = (a: Attention, id: number) => a.flags.find((f) => f.item.id === id)?.reason;
+export const reasonFor = (a: Attention, id: string) => a.flags.find((f) => f.item.id === id)?.reason;
 
 /**
  * What needs attention on each tab, as of now. Each thing counts on one tab only, the one where it

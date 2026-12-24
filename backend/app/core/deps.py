@@ -20,6 +20,7 @@ from app.core.models import Member, Session
 from app.core.security import hash_token
 
 SAFE_METHODS = {"GET", "HEAD", "OPTIONS"}
+RENEW_AFTER = timedelta(hours=1)
 
 
 @dataclass
@@ -46,13 +47,16 @@ async def current_session(request: Request, db: AsyncSession = Depends(get_db)) 
     now = datetime.now(timezone.utc)
     if session is None or session.expires_at.replace(tzinfo=timezone.utc) < now:
         raise HTTPException(status.HTTP_401_UNAUTHORIZED, "Session expired")
-    # Sliding expiry: every use pushes the 30-day window forward.
-    session.last_seen_at = now
-    session.expires_at = now + timedelta(days=settings.session_ttl_days)
     if request.method not in SAFE_METHODS:
         sent = request.headers.get(settings.csrf_header_name, "")
         if not secrets.compare_digest(sent, session.csrf_token):
             raise HTTPException(status.HTTP_403_FORBIDDEN, "CSRF token missing or invalid")
+    # Sliding expiry: use pushes the 30-day window forward. Saved at most once an hour, so the
+    # app's parallel reads don't queue up behind each other to update the same row.
+    if now - session.last_seen_at.replace(tzinfo=timezone.utc) > RENEW_AFTER:
+        session.last_seen_at = now
+        session.expires_at = now + timedelta(days=settings.session_ttl_days)
+        await db.commit()
     return session
 
 

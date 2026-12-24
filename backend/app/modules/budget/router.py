@@ -5,7 +5,7 @@ Spent, left, the pie chart and the heat maps are added up by the app from these.
 import datetime as dt
 import uuid
 
-from fastapi import APIRouter, Depends, HTTPException, Query
+from fastapi import APIRouter, Depends, Query
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core.db import get_db
@@ -13,7 +13,7 @@ from app.core.deps import Caller, require_member
 
 from . import repository, service
 from .schemas import (
-    AmountIn, AmountOut, CategoryIn, CategoryOut, CategoryPatch, TransactionIn, TransactionOut, TransactionPatch,
+    AmountIn, AmountOut, CategoryIn, CategoryOut, CategoryPatch, CategoryUsage, TransactionIn, TransactionOut, TransactionPatch,
 )
 
 router = APIRouter(prefix="/api/h/{household_id}/budget", tags=["budget"])
@@ -35,6 +35,12 @@ async def update_category(
     category_id: uuid.UUID, body: CategoryPatch, caller: Caller = Depends(anyone), db: AsyncSession = Depends(get_db)
 ):
     return await service.update_category(db, caller, category_id, body)
+
+
+@router.get("/categories/{category_id}/usage", response_model=CategoryUsage)
+async def category_usage(category_id: uuid.UUID, caller: Caller = Depends(anyone), db: AsyncSession = Depends(get_db)):
+    """What removing the category would move."""
+    return await service.category_usage(db, caller, category_id)
 
 
 @router.delete("/categories/{category_id}", status_code=204)
@@ -83,10 +89,7 @@ async def list_transactions(
 async def add_transactions(
     body: list[TransactionIn], caller: Caller = Depends(anyone), db: AsyncSession = Depends(get_db)
 ):
-    try:
-        txs = await service.add_transactions(db, caller.household_id, body, caller.member_id)
-    except service.UnknownCategory as e:
-        raise HTTPException(422, str(e)) from None
+    txs = await service.add_transactions(db, caller.household_id, body, caller.member_id)
     await db.commit()
     return txs
 

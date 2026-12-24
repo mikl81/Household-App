@@ -70,8 +70,9 @@ app/
 ```
 
 Every module has the same files: `models`, `schemas`, `repository` (always filters
-on `household_id`), `service`, `router`, `subscribers` and `jobs`. Modules never
-import each other; they talk through events. Where one table points at another
+on `household_id`), `service`, `router`, `subscribers` and `jobs`. Modules
+talk through events and don't import each other, with one exception: uploads calls the
+budget's service to add the kept rows, so they and the upload are saved together or not at all. Where one table points at another
 module's (a bill's category, a transaction's upload) the foreign key is by table
 name only.
 
@@ -79,8 +80,8 @@ name only.
 
 | Event | Publisher | Subscribers |
 |---|---|---|
+| HouseholdCreated | core | budget: adds the starter categories, before the request answers |
 | MemberRemoved | core | (live updates) |
-| StatementReviewed | uploads | budget: adds the kept rows as transactions |
 | TransactionsRecorded | budget | (live updates) |
 
 Every event also goes to the household's Redis channel for live updates.
@@ -91,16 +92,15 @@ All under `/api/h/{household_id}` unless noted.
 
 | Screen | Endpoints |
 |---|---|
-| Create household, sign in, sign out | `POST /api/households`, `POST /api/auth/sign-in`, `POST /api/auth/sign-out`, `GET /api/auth/me` |
+| Create household, sign in, sign out | `POST /api/households`, `POST /api/auth/sign-in`, `POST /api/auth/sign-out`, `GET /api/auth/me` (also returns the CSRF token and renews the cookie, so the app calls it on opening) |
 | Settings: people | `GET/POST members`, `PATCH/DELETE members/{id}` |
 | Home, Calendar, Events, Chores, item pop-up and form | `GET calendar/items?start&end`, `POST calendar/items` (with `repeat`), `PATCH/DELETE calendar/items/{id}?series=` |
-| Budget sheet and categories | `GET/POST budget/categories`, `PATCH budget/categories/{id}`, `DELETE budget/categories/{id}?move_to=` |
+| Budget sheet and categories | `GET/POST budget/categories`, `PATCH budget/categories/{id}`, `GET budget/categories/{id}/usage`, `DELETE budget/categories/{id}?move_to=` |
 | Monthly amounts | `GET budget/amounts`, `PUT budget/categories/{id}/amounts`, `PUT budget/categories/{id}/plan` (undo) |
 | Transactions | `GET budget/transactions?start&end`, `POST budget/transactions` (one or many), `PATCH/DELETE budget/transactions/{id}` |
 | Upload statement | `POST uploads`, `GET uploads/{id}`, `POST uploads/{id}/add`, `DELETE uploads/{id}` |
 
 ## Main TODOs
 
-- Connect the React app's store (`frontend/src/state/household.tsx`) to these endpoints
-- A real `StatementReader` (vision model or OCR) in `uploads/readers.py`
+- A real `StatementReader` (vision model or OCR) in `uploads/readers.py`. Until there is one, uploading answers 503 and stores nothing
 - Row-level security policies in a migration, and the two-household tenancy suite on Postgres

@@ -3,7 +3,7 @@ import type { DayKey } from '../lib/dates';
 export type ItemType = 'event' | 'task' | 'errand' | 'chore' | 'bill';
 
 export interface Item {
-  id: number;
+  id: string;
   date: DayKey;
   type: ItemType;
   title: string;
@@ -32,7 +32,7 @@ export type TxCategory = string;
 export const INCOME = 'Income';
 
 export interface Transaction {
-  id: number;
+  id: string;
   date: DayKey;
   description: string;
   category: TxCategory;

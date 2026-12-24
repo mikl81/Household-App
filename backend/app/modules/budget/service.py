@@ -2,7 +2,7 @@
 import uuid
 
 from fastapi import HTTPException, status
-from sqlalchemy import Uuid, column, delete, select, table, update
+from sqlalchemy import Uuid, column, delete, func, select, table, update
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core.deps import Caller
@@ -10,11 +10,13 @@ from app.core.events import EventEnvelope, EventTypes, publish
 
 from . import repository
 from .models import INCOME, BudgetAmount, Category, Transaction
-from .schemas import AmountIn, CategoryIn, CategoryPatch, TransactionIn, TransactionPatch
+from .schemas import AmountIn, CategoryIn, CategoryPatch, CategoryUsage, TransactionIn, TransactionPatch
 
 # Bills on the calendar are filed under a category too. They belong to the calendar
 # module, so removing a category refiles them through the table, not its model.
 _items = table("items", column("household_id", Uuid), column("category_id", Uuid))
+
+NO_INCOME = "Income has to be more than $0.00"
 
 
 def _bad(code: int, msg: str) -> HTTPException:
@@ -48,6 +50,26 @@ async def add_category(db: AsyncSession, caller: Caller, body: CategoryIn) -> Ca
     db.add(BudgetAmount(category_id=category.id, from_month=body.from_month, amount_cents=body.amount_cents))
     await db.commit()
     return category
+
+
+async def add_starter_categories(db: AsyncSession, household_id: uuid.UUID, names: list[str]) -> None:
+    # One of each, as the database insists, and never the built-in Income.
+    unique = {n.strip().lower(): n.strip() for n in names if n.strip() and n.strip().lower() != INCOME.lower()}
+    rows = [Category(household_id=household_id, name=n, sort_order=i + 1) for i, n in enumerate(unique.values())]
+    db.add_all(rows)
+    await db.flush()
+    db.add_all(BudgetAmount(category_id=c.id, from_month=None, amount_cents=0) for c in rows)
+    await db.commit()
+
+
+async def category_usage(db: AsyncSession, caller: Caller, category_id: uuid.UUID) -> CategoryUsage:
+    await get_category(db, caller, category_id)
+
+    async def count(cols) -> int:
+        q = select(func.count()).where(cols.household_id == caller.household_id, cols.category_id == category_id)
+        return await db.scalar(q) or 0
+
+    return CategoryUsage(transactions=await count(Transaction), bills=await count(_items.c))
 
 
 async def update_category(db: AsyncSession, caller: Caller, category_id: uuid.UUID, body: CategoryPatch) -> Category:
@@ -119,14 +141,12 @@ async def _check_category(db: AsyncSession, caller: Caller, tx: Transaction) -> 
     if tx.is_income:
         tx.category_id = None
         tx.amount_cents = abs(tx.amount_cents)
+        if tx.amount_cents == 0:
+            raise _bad(422, NO_INCOME)
     elif tx.category_id is None:
         raise _bad(422, "Pick a category, or mark it as income")
     else:
         await get_category(db, caller, tx.category_id)
-
-
-class UnknownCategory(ValueError):
-    pass
 
 
 async def add_transactions(
@@ -141,7 +161,9 @@ async def add_transactions(
     txs = []
     for body in rows:
         if not body.is_income and body.category_id not in known:
-            raise UnknownCategory("Category not found")
+            raise _bad(422, "One of the categories is no longer there. Pick another")
+        if body.is_income and body.amount_cents == 0:
+            raise _bad(422, NO_INCOME)
         tx = Transaction(household_id=household_id, upload_id=upload_id, **body.model_dump())
         db.add(tx)
         txs.append(tx)

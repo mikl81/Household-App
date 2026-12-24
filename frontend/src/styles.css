@@ -498,8 +498,6 @@ dt{color:var(--mute)}dd{margin:0}
 .drop{border:2px dashed var(--mute);border-radius:14px;padding:26px;text-align:center;display:block;cursor:pointer}
 .drop input{display:block;margin:12px auto 0;font-size:14px}
 .prev{max-width:100%;max-height:180px;border-radius:10px;display:block;margin:0 auto 12px}
-.pbar{height:8px;border-radius:4px;background:var(--soft);overflow:hidden;margin:12px 0}
-.pbar i{display:block;height:100%;width:0;background:var(--act);transition:width .2s}
 
 .toasts{position:fixed;bottom:16px;right:16px;display:flex;flex-direction:column;gap:10px;z-index:30;width:min(360px,calc(100% - 32px))}
 .toast{background:var(--ink);color:var(--bg);border-radius:14px;padding:14px 16px;box-shadow:0 8px 30px #0004;animation:up .25s ease-out}
@@ -588,6 +586,13 @@ nav a,button{touch-action:manipulation}
 .signin .pw button{position:absolute;right:2px;top:2px;min-width:68px;font-size:14px}
 .signin .pri{min-height:48px}
 .signin .note{margin:0}
+.signin .ghost.switch{justify-self:start;align-self:flex-start;padding-left:0}
+/* before there is anything to show: asking who is signed in, then fetching */
+.waiting{display:grid;justify-items:center;gap:14px;padding:64px 16px;text-align:center;color:var(--mute)}
+.waiting p{margin:0;font-weight:600}
+.opening{min-height:100dvh;display:grid;align-content:center;justify-items:center}
+.opening .waiting{padding:24px 16px}
+.opening svg{width:72px;height:72px;border-radius:18px}
 .signin .err{color:var(--badink);font-size:14px;margin:6px 0 0}.signin .err:empty{display:none}
 @media(max-width:760px){.signin .f{padding:20px;gap:8px}.signin .f svg{width:52px;height:52px;border-radius:13px}.signin .side{padding:20px}}
 .settings .err,.addcat .err{color:var(--badink);font-size:13px;margin:6px 0 0}
@@ -614,6 +619,13 @@ nav a,button{touch-action:manipulation}
 .members .avatar{width:36px;height:36px;border-radius:50%;display:grid;place-items:center;background:var(--field);color:var(--fieldink);font:700 16px "Space Grotesk",sans-serif;flex:none;box-shadow:inset 0 0 0 1px var(--line)}
 .members button{color:var(--mute);font-weight:500}
 .addmember{display:flex;gap:8px}
+.members li{flex-wrap:wrap}
+.members li>span:nth-child(2){flex:1 1 200px}
+.found li{flex-wrap:wrap}
+.found label{flex:1 1 160px}
+.found select{flex:none;max-width:170px;min-height:44px;padding:0 8px;font-size:16px;border:1px solid var(--line);border-radius:10px;background:var(--bg);color:var(--ink)}
+.members .addmember{flex:1 0 100%;flex-wrap:wrap;padding-bottom:6px}
+.members .addmember .err{flex:1 0 100%;margin:0}
 .addmember input,.addcat input{flex:1;font-size:16px;min-height:44px;padding:8px 10px;border:1px solid var(--line);border-radius:10px;background:var(--bg);color:var(--ink)}
 /* budget: add a category under the sheet */
 .addcat{display:grid;grid-template-columns:minmax(0,1.4fr) minmax(0,1fr) auto;gap:10px;align-items:end;margin-top:14px}

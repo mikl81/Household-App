@@ -8,6 +8,7 @@ from app.core.db import get_db
 from app.core.deps import Caller, require_member
 
 from . import repository, service
+from .readers import reader_ready
 from .schemas import AddIn, UploadOut
 
 router = APIRouter(prefix="/api/h/{household_id}/uploads", tags=["uploads"])
@@ -21,6 +22,11 @@ async def upload_statement(
     caller: Caller = Depends(anyone),
     db: AsyncSession = Depends(get_db),
 ):
+    if not reader_ready():
+        raise HTTPException(
+            status.HTTP_503_SERVICE_UNAVAILABLE,
+            "Reading statement pictures isn't set up yet, so nothing was saved. Add transactions by hand for now.",
+        )
     upload = await service.store(db, caller, file)
     queue = getattr(request.app.state, "arq", None)
     if queue is not None:
