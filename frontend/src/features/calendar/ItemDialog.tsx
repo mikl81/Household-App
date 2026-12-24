@@ -59,6 +59,7 @@ export function ItemDialog({ id }: { id: string }) {
       ['Category', bill ? (i.category ?? '') : ''],
       ['Where', bill ? '' : i.where],
       ['Notes', i.notes],
+      ['Calendar', i.google ? `${i.google.calendars.join(', ')} (Google)` : ''],
     ] as [string, string][]
   ).filter((r) => r[1]);
 
@@ -112,7 +113,8 @@ export function ItemDialog({ id }: { id: string }) {
       )}
 
       <div className="row iactions">
-        <button onClick={() => setDialog({ kind: 'form', id: i.id })}>Edit</button>
+        {!i.google && <button onClick={() => setDialog({ kind: 'form', id: i.id })}>Edit</button>}
+        {i.google?.url && <a className="button" href={i.google.url} target="_blank" rel="noreferrer">Open in Google Calendar</a>}
         <button onClick={() => setDialog({ kind: 'day', date: i.date })}>Whole day, {shortDay(i.date).split(',')[0]}</button>
         {checkable && i.done && (
           <button className="ghost undo" onClick={() => setDone(i.id, false)}>
@@ -120,6 +122,7 @@ export function ItemDialog({ id }: { id: string }) {
           </button>
         )}
       </div>
+      {i.google && <p className="note">This comes from Google Calendar, so change it there. The app picks up changes within about ten minutes.</p>}
       {bill && !i.done && <p className="note">Marking a bill paid doesn't add spending. Its payment shows up when you upload a statement or add it in Budget.</p>}
     </div>
   );

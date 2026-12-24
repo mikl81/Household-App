@@ -1,7 +1,7 @@
 import { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import {
-  fromItem, fromPlan, fromTransaction, toItem, toPlan, toTransaction,
-  type RemoteAmount, type RemoteCategory, type RemoteItem, type RemoteMember, type RemoteTransaction,
+  fromGoogle, fromItem, fromPlan, fromTransaction, toItem, toPlan, toTransaction,
+  type RemoteAmount, type RemoteCategory, type RemoteGoogleEvent, type RemoteItem, type RemoteMember, type RemoteTransaction,
 } from '../data/remote';
 import { budgetsIn } from '../data/selectors';
 import type { BudgetPlan, Category, Item, Transaction } from '../data/types';
@@ -20,6 +20,8 @@ import { useUi } from './ui';
  */
 interface Data {
   items: RemoteItem[];
+  /** Read-only copies from Google Calendar, one per day an event covers. */
+  googleEvents: RemoteGoogleEvent[];
   transactions: RemoteTransaction[];
   /** In the order the household lists them. */
   categories: RemoteCategory[];
@@ -31,7 +33,7 @@ interface Data {
 }
 type Change = (d: Data) => Data;
 
-const EMPTY: Data = { items: [], transactions: [], categories: [], amounts: [], members: [], years: [] };
+const EMPTY: Data = { items: [], googleEvents: [], transactions: [], categories: [], amounts: [], members: [], years: [] };
 
 /** Case-insensitive match, so "ava" and "Ava " are the same person or category. */
 const same = (a: string, b: string) => a.trim().toLowerCase() === b.trim().toLowerCase();
@@ -83,15 +85,16 @@ function useHouseholdStore() {
       const byYear = <T,>(path: string) =>
         Promise.all(years.map((y) => api<T[]>('GET', `${base}/${path}?start=${dayKey(y, 0, 1)}&end=${dayKey(y, 11, 31)}`))).then((r) => r.flat());
       try {
-        const [items, transactions, categories, amounts, members] = await Promise.all([
+        const [items, googleEvents, transactions, categories, amounts, members] = await Promise.all([
           byYear<RemoteItem>('calendar/items'),
+          byYear<RemoteGoogleEvent>('google/events'),
           byYear<RemoteTransaction>('budget/transactions'),
           api<RemoteCategory[]>('GET', `${base}/budget/categories`),
           api<RemoteAmount[]>('GET', `${base}/budget/amounts`),
           api<RemoteMember[]>('GET', `${base}/members`),
           renew(),
         ]);
-        setConfirmed({ items, transactions, categories, amounts, members, years });
+        setConfirmed({ items, googleEvents, transactions, categories, amounts, members, years });
         setSyncedAt(new Date());
         setFailed(false);
       } catch (e) {
@@ -300,7 +303,7 @@ function useHouseholdStore() {
 
   const shown = useMemo(
     () => ({
-      items: data.items.map((i) => toItem(i, data.categories)),
+      items: [...data.items.map((i) => toItem(i, data.categories)), ...data.googleEvents.map(fromGoogle)],
       transactions: data.transactions.map((t) => toTransaction(t, data.categories)),
       /** What each category gets a month, by the month the amount starts. Read it with budgetsIn(). */
       budgets: toPlan(data.categories, data.amounts),

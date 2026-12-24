@@ -14,6 +14,7 @@ h1,h2,h3{font-family:"Space Grotesk",Inter,sans-serif;line-height:1.05;margin:0}
 h1,h2,h3,h4{text-wrap:balance}p{text-wrap:pretty}
 button,input,select,textarea{font:inherit;color:inherit}
 button{cursor:pointer;border:1px solid var(--ink);background:var(--panel);border-radius:10px;min-height:44px;padding:0 14px;font-weight:600}
+a.button{display:inline-flex;align-items:center;border:1px solid var(--ink);background:var(--panel);border-radius:10px;min-height:44px;padding:0 14px;font-weight:600;color:inherit;text-decoration:none}
 button.pri{background:var(--act);border-color:var(--act);color:var(--actink)}
 ::placeholder{color:var(--mute);opacity:1}
 button.ghost{border-color:transparent;background:transparent}
@@ -611,6 +612,16 @@ nav a,button{touch-action:manipulation}
 .ov{transition:background .2s}
 .ov:has(.palettes :is(button:hover,button:focus-visible)){background:#0002}
 @media(max-width:480px){.palettes{grid-template-columns:minmax(0,1fr)}}
+/* connected Google accounts and their calendars */
+.google .note{margin:0 0 10px}
+.google>button+.note{margin:10px 0 0}
+.gaccount{margin-bottom:12px;padding:12px 14px;border:1px solid var(--line);border-radius:14px}
+.gaccount p{margin:0 0 6px;overflow-wrap:anywhere}
+.gaccount small{display:block;color:var(--mute);font-size:13px}
+.gaccount label{display:flex;align-items:center;gap:10px;min-height:44px;cursor:pointer}
+.gaccount input{width:22px;height:22px;flex:none}
+.gaccount i{width:14px;height:14px;border-radius:50%;flex:none;box-shadow:inset 0 0 0 1px #0003}
+.gaccount .row{margin:6px 0 0}
 /* household members */
 .members{list-style:none;margin:0 0 10px;padding:0}
 .members li{display:flex;align-items:center;gap:12px;padding:6px 0;border-bottom:1px solid var(--line)}

@@ -39,7 +39,7 @@ export function DialogHost() {
       body = <CategoryDialog name={dialog.name} />;
       break;
     case 'settings':
-      body = <SettingsDialog />;
+      body = <SettingsDialog at={dialog.at} />;
       break;
   }
   return (
