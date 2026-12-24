@@ -63,7 +63,7 @@ class FakeGoogle:
 @pytest.fixture
 def fake(monkeypatch):
     settings = get_settings()
-    for k, v in {"google_client_id": "id", "google_client_secret": "secret", "public_url": "http://test"}.items():
+    for k, v in {"secret_key": "a real key", "google_client_id": "id", "google_client_secret": "secret", "public_url": "http://test"}.items():
         monkeypatch.setattr(settings, k, v)
     fake = FakeGoogle()
     monkeypatch.setattr(google, "transport", httpx.MockTransport(fake))
@@ -98,6 +98,18 @@ async def events(api) -> list[dict]:
 async def test_off_until_set_up(owner):
     assert (await owner.get("h/google")).json() == {"ready": False, "app_url": "", "accounts": []}
     assert (await owner.post("h/google/connect")).status_code == 503
+
+
+async def test_off_with_the_example_secret_key(owner, fake, monkeypatch):
+    monkeypatch.setattr(get_settings(), "secret_key", "change-me")
+    assert (await owner.post("h/google/connect")).status_code == 503
+
+
+async def test_a_web_page_from_google_says_its_status(monkeypatch):
+    page = httpx.MockTransport(lambda req: httpx.Response(502, text="<html>Bad gateway</html>"))
+    monkeypatch.setattr(google, "transport", page)
+    with pytest.raises(google.GoogleError, match="502"):
+        await google.access_token("r")
 
 
 async def test_only_asks_to_read(owner, fake):

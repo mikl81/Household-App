@@ -53,9 +53,13 @@ async def _call(method: str, url: str, **kw) -> dict[str, Any]:
     try:
         async with httpx.AsyncClient(transport=transport, timeout=10) as http:
             res = await http.request(method, url, **kw)
+    except httpx.HTTPError as exc:
+        raise GoogleError(f"No answer from Google: {type(exc).__name__}") from exc
+    try:
         data = res.json() if res.content else {}
-    except (httpx.HTTPError, ValueError) as exc:
-        raise GoogleError(f"No usable answer from Google: {type(exc).__name__}") from exc
+    except ValueError:  # a web page, as some of its outages answer
+        log.warning("Google answered %s with something other than JSON", res.status_code)
+        raise GoogleError(f"Google answered {res.status_code}, not in JSON") from None
     if res.is_success:
         return data
     error = data.get("error") if isinstance(data, dict) else None

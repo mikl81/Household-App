@@ -20,7 +20,13 @@ interface Status {
 const clock = (iso: string) => new Date(iso).toLocaleString('en-US', { weekday: 'short', hour: 'numeric', minute: '2-digit' });
 const message = (e: unknown) => (e instanceof ApiError ? e.message : 'Something went wrong. Try again.');
 /** Google only sends people back to the one address it was told about. */
-const isHere = (address: string) => URL.canParse(address) && new URL(address).origin === window.location.origin;
+const isHere = (address: string) => {
+  try {
+    return new URL(address).origin === window.location.origin;
+  } catch {
+    return false;
+  }
+};
 
 /** Settings: connect your Google account and choose which of its calendars everyone at home sees. */
 export function GoogleCalendars({ scrollTo }: { scrollTo: boolean }) {
@@ -86,7 +92,7 @@ export function GoogleCalendars({ scrollTo }: { scrollTo: boolean }) {
   const disconnect = (a: Account) =>
     run(async () => {
       await api('DELETE', `${base}/google/accounts/${a.id}`);
-      return api<Status>('GET', `${base}/google`);
+      return { ...status!, accounts: status!.accounts.filter((x) => x.id !== a.id) };
     });
 
   const mine = status?.accounts.filter((a) => a.mine) ?? [];
