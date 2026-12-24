@@ -44,7 +44,11 @@ export function SignInPage() {
     } catch (err) {
       setBusy(false);
       if (err instanceof ApiError && err.status === 401) {
-        setErrors({ password: "That email and password don't match." });
+        setErrors({
+          password: f.email.includes('@')
+            ? "That email and password don't match."
+            : "That name and password don't match. If you've added an email, sign in with that.",
+        });
         document.getElementById('signin-password')?.focus();
       } else setErrors({ form: err instanceof ApiError ? err.message : 'Something went wrong. Try again.' });
     }

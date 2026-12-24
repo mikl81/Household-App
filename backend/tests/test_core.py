@@ -33,7 +33,9 @@ async def test_an_email_belongs_to_one_person_on_the_server(owner, new_household
     assert (await other.post("h/members", json={"name": "Mike", "email": "michael@example.com"})).status_code == 409
     sid = other.member["id"]
     assert (await other.patch(f"h/members/{sid}", json={"email": "michael@example.com"})).status_code == 409
-    assert (await other.patch(f"h/members/{sid}", json={"email": "SAM@example.com"})).status_code == 200  # their own
+    assert (await other.patch(f"h/members/{sid}", json={"email": ""})).status_code == 422
+    r = await other.patch(f"h/members/{sid}", json={"email": "SAM@example.com"})  # their own, spelt differently
+    assert r.status_code == 200 and r.json()["email"] == "sam@example.com"
 
 
 async def test_same_name_and_password_in_two_households(new_household, client):

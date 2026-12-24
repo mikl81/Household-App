@@ -56,7 +56,7 @@ export function AddEmailPage() {
             maxLength={254}
           />
           <button type="submit" className="pri" disabled={busy}>Save and continue</button>
-          <button type="button" className="ghost switch" onClick={() => void run(signOut)}>Not {user}? Sign out</button>
+          <button type="button" className="ghost switch" disabled={busy} onClick={() => void run(signOut)}>Not {user}? Sign out</button>
         </form>
       </div>
     </main>

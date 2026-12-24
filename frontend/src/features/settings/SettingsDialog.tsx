@@ -177,12 +177,17 @@ function SignInForm({ name, onClose }: { name: string; onClose: () => void }) {
   const [email, setEmail] = useState(emails[name] ?? '');
   const [password, setPassword] = useState('');
   const [error, setError] = useState<{ on?: 'email' | 'password'; text: string }>({ text: '' });
+  const [busy, setBusy] = useState(false);
 
   const submit = async (e: FormEvent) => {
     e.preventDefault();
+    if (busy) return;
     if (!isEmail(email)) return setError({ on: 'email', text: 'Type a full email, like sam@example.com.' });
     if ((password || !has) && password.length < MIN_PASSWORD) return setError({ on: 'password', text: `Use at least ${MIN_PASSWORD} characters for the password.` });
-    if (!(await setSignIn(name, email.trim(), password || undefined))) return setError({ text: "It wasn't saved. Check the email and try again." });
+    setBusy(true);
+    const saved = await setSignIn(name, email.trim(), password || undefined);
+    setBusy(false);
+    if (!saved) return setError({ text: "It wasn't saved. Check the email and try again." });
     onClose();
     toast({ type: 'chore', label: 'Household', title: 'Sign-in saved', body: `${name} signs in with ${email.trim()}.` });
   };
@@ -221,7 +226,7 @@ function SignInForm({ name, onClose }: { name: string; onClose: () => void }) {
         aria-invalid={error.on === 'password'}
         aria-describedby="member-signin-err"
       />
-      <button type="submit">Save</button>
+      <button type="submit" disabled={busy}>Save</button>
       <p className="err" id="member-signin-err" role="alert">{error.text}</p>
     </form>
   );
