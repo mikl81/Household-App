@@ -7,7 +7,7 @@ One place for a household's calendar, budget and chores. It shows each day's eve
 | Folder | What it is | Docs |
 |---|---|---|
 | `frontend/` | The app: React 19 + TypeScript + Vite, installable as a PWA. **All new work goes here.** | [frontend/README.md](frontend/README.md) |
-| `backend/` | FastAPI modular monolith (budget, calendar, chores, uploads, notifications) with PostgreSQL, Redis and an ARQ worker | [backend/README.md](backend/README.md) |
+| `backend/` | FastAPI modular monolith (calendar, budget, statement uploads) with PostgreSQL, Redis and an ARQ worker | [backend/README.md](backend/README.md) |
 | `compose.yaml`, `.env.example` | Runs everything on one PC with Docker, with HTTPS through Tailscale | [HOSTING.md](HOSTING.md) |
 | `index.html`, `css/`, `js/` | The original static prototype, kept as a design reference only | [below](#static-prototype) |
 

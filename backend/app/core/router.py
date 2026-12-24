@@ -1,21 +1,20 @@
-"""Shared core endpoints: auth, households, members and invites.
+"""Shared core endpoints: creating a household, signing in, and the people in it.
 
-Google OAuth (OIDC) is the primary sign-in; the routes below are the email and
-password fallback plus the session plumbing both paths share.
+People sign in with their name and password, as the app's sign-in page asks.
 """
 import uuid
 from datetime import datetime, timedelta, timezone
 
 from fastapi import APIRouter, Depends, HTTPException, Response, status
-from sqlalchemy import select
+from sqlalchemy import func, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core import schemas
 from app.core.config import get_settings
-from app.core.db import get_db
-from app.core.deps import OWNER, Member, current_session, current_user, require_member
+from app.core.db import get_db, utcnow
+from app.core.deps import Caller, current_member, current_session, require_member
 from app.core.events import EventEnvelope, EventTypes, publish
-from app.core.models import Household, Invite, Membership, Role, Session, User
+from app.core.models import Household, Member, Session
 from app.core.security import hash_password, hash_token, new_token, verify_password
 
 auth_router = APIRouter(prefix="/api/auth", tags=["auth"])
@@ -23,13 +22,15 @@ households_router = APIRouter(prefix="/api/households", tags=["households"])
 household_router = APIRouter(prefix="/api/h/{household_id}", tags=["households"])
 
 
-async def _start_session(db: AsyncSession, response: Response, user: User) -> schemas.SessionOut:
+async def _start_session(
+    db: AsyncSession, response: Response, member: Member, household: Household
+) -> schemas.SessionOut:
     settings = get_settings()
     raw, csrf = new_token(), new_token(16)
     db.add(
         Session(
             id=hash_token(raw),
-            user_id=user.id,
+            member_id=member.id,
             csrf_token=csrf,
             expires_at=datetime.now(timezone.utc) + timedelta(days=settings.session_ttl_days),
         )
@@ -43,33 +44,53 @@ async def _start_session(db: AsyncSession, response: Response, user: User) -> sc
         secure=settings.is_production,
         samesite="lax",
     )
-    return schemas.SessionOut(user=schemas.UserOut.model_validate(user), csrf_token=csrf)
-
-
-@auth_router.post("/register", response_model=schemas.SessionOut, status_code=201)
-async def register(body: schemas.RegisterIn, response: Response, db: AsyncSession = Depends(get_db)):
-    if await db.scalar(select(User).where(User.email == body.email.lower())):
-        raise HTTPException(status.HTTP_409_CONFLICT, "Email already registered")
-    user = User(
-        email=body.email.lower(),
-        display_name=body.display_name,
-        password_hash=hash_password(body.password),
+    return schemas.SessionOut(
+        member=schemas.MemberOut.model_validate(member),
+        household=schemas.HouseholdOut.model_validate(household),
+        csrf_token=csrf,
     )
-    db.add(user)
+
+
+def _same_name(name: str):
+    return func.lower(Member.name) == name.strip().lower()
+
+
+async def _name_taken(db: AsyncSession, household_id: uuid.UUID, name: str, but: uuid.UUID | None = None) -> bool:
+    q = select(Member.id).where(Member.household_id == household_id, _same_name(name))
+    if but is not None:
+        q = q.where(Member.id != but)
+    return await db.scalar(q) is not None
+
+
+@households_router.post("", response_model=schemas.SessionOut, status_code=201)
+async def create_household(
+    body: schemas.HouseholdCreateIn, response: Response, db: AsyncSession = Depends(get_db)
+):
+    household = Household(name=body.name.strip(), timezone=body.timezone)
+    db.add(household)
     await db.flush()
-    return await _start_session(db, response, user)
+    member = Member(
+        household_id=household.id, name=body.member_name.strip(), password_hash=hash_password(body.password)
+    )
+    db.add(member)
+    await db.flush()
+    return await _start_session(db, response, member, household)
 
 
-@auth_router.post("/login", response_model=schemas.SessionOut)
-async def login(body: schemas.LoginIn, response: Response, db: AsyncSession = Depends(get_db)):
-    user = await db.scalar(select(User).where(User.email == body.email.lower()))
-    if not user or not user.password_hash or not verify_password(user.password_hash, body.password):
-        raise HTTPException(status.HTTP_401_UNAUTHORIZED, "Wrong email or password")
-    return await _start_session(db, response, user)
+@auth_router.post("/sign-in", response_model=schemas.SessionOut)
+async def sign_in(body: schemas.SignInIn, response: Response, db: AsyncSession = Depends(get_db)):
+    q = select(Member).where(_same_name(body.name), Member.removed_at.is_(None), Member.password_hash.is_not(None))
+    if body.household_id is not None:
+        q = q.where(Member.household_id == body.household_id)
+    for member in await db.scalars(q):
+        if verify_password(member.password_hash, body.password):
+            household = await db.get(Household, member.household_id)
+            return await _start_session(db, response, member, household)
+    raise HTTPException(status.HTTP_401_UNAUTHORIZED, "Wrong name or password")
 
 
-@auth_router.post("/logout", status_code=204)
-async def logout(
+@auth_router.post("/sign-out", status_code=204)
+async def sign_out(
     response: Response,
     session: Session = Depends(current_session),
     db: AsyncSession = Depends(get_db),
@@ -79,102 +100,94 @@ async def logout(
     response.delete_cookie(get_settings().session_cookie_name)
 
 
-@auth_router.get("/me", response_model=schemas.UserOut)
-async def me(user: User = Depends(current_user)):
-    return user
-
-
-@auth_router.get("/google/start")
-async def google_start():
-    # TODO: redirect to Google's authorization endpoint with state + PKCE.
-    raise HTTPException(status.HTTP_501_NOT_IMPLEMENTED, "Google sign-in not wired yet")
-
-
-@auth_router.get("/google/callback")
-async def google_callback():
-    # TODO: exchange code, verify ID token, upsert User + OAuthIdentity, then _start_session.
-    raise HTTPException(status.HTTP_501_NOT_IMPLEMENTED, "Google sign-in not wired yet")
-
-
-@households_router.get("", response_model=list[schemas.HouseholdOut])
-async def my_households(user: User = Depends(current_user), db: AsyncSession = Depends(get_db)):
-    rows = await db.scalars(
-        select(Household)
-        .join(Membership, Membership.household_id == Household.id)
-        .where(Membership.user_id == user.id)
-        .order_by(Household.name)
+@auth_router.get("/me", response_model=schemas.MeOut)
+async def me(member: Member = Depends(current_member), db: AsyncSession = Depends(get_db)):
+    household = await db.get(Household, member.household_id)
+    return schemas.MeOut(
+        member=schemas.MemberOut.model_validate(member), household=schemas.HouseholdOut.model_validate(household)
     )
-    return list(rows)
-
-
-@households_router.post("", response_model=schemas.HouseholdOut, status_code=201)
-async def create_household(
-    body: schemas.HouseholdIn, user: User = Depends(current_user), db: AsyncSession = Depends(get_db)
-):
-    household = Household(**body.model_dump())
-    db.add(household)
-    await db.flush()
-    db.add(Membership(household_id=household.id, user_id=user.id, role=Role.owner))
-    await publish(
-        db,
-        EventEnvelope(
-            type=EventTypes.MEMBER_JOINED,
-            household_id=household.id,
-            actor_user_id=user.id,
-            payload={"user_id": str(user.id), "role": Role.owner.value},
-        ),
-    )
-    await db.commit()
-    return household
 
 
 @household_router.get("/members", response_model=list[schemas.MemberOut])
-async def list_members(member: Member = Depends(require_member()), db: AsyncSession = Depends(get_db)):
-    rows = await db.scalars(select(Membership).where(Membership.household_id == member.household_id))
+async def list_members(caller: Caller = Depends(require_member()), db: AsyncSession = Depends(get_db)):
+    """The people in the household, in the order they were added. Removed members are left out."""
+    rows = await db.scalars(
+        select(Member)
+        .where(Member.household_id == caller.household_id, Member.removed_at.is_(None))
+        .order_by(Member.sort_order, Member.created_at)
+    )
     return list(rows)
 
 
-@household_router.post("/invites", response_model=schemas.InviteOut, status_code=201)
-async def create_invite(
-    body: schemas.InviteIn,
-    member: Member = Depends(require_member(*OWNER)),
-    db: AsyncSession = Depends(get_db),
+@household_router.post("/members", response_model=schemas.MemberOut, status_code=201)
+async def add_member(
+    body: schemas.MemberIn, caller: Caller = Depends(require_member()), db: AsyncSession = Depends(get_db)
 ):
-    token = new_token()
-    invite = Invite(
-        household_id=member.household_id,
-        email=body.email.lower(),
-        role=body.role,
-        token_hash=hash_token(token),
-        expires_at=datetime.now(timezone.utc) + timedelta(days=get_settings().invite_ttl_days),
+    name = body.name.strip()
+    if await _name_taken(db, caller.household_id, name):
+        raise HTTPException(status.HTTP_409_CONFLICT, f"{name} is already in the household")
+    last = await db.scalar(select(func.max(Member.sort_order)).where(Member.household_id == caller.household_id))
+    member = Member(
+        household_id=caller.household_id,
+        name=name,
+        password_hash=hash_password(body.password) if body.password else None,
+        sort_order=(last or 0) + 1,
     )
-    db.add(invite)
+    db.add(member)
     await db.commit()
-    # TODO: email the invite link; the token is shown once and only its hash is stored.
-    return schemas.InviteOut(
-        id=invite.id, email=invite.email, role=invite.role, expires_at=invite.expires_at, token=token
+    return member
+
+
+async def _get_member(db: AsyncSession, household_id: uuid.UUID, member_id: uuid.UUID) -> Member:
+    member = await db.scalar(
+        select(Member).where(
+            Member.household_id == household_id, Member.id == member_id, Member.removed_at.is_(None)
+        )
     )
+    if member is None:
+        raise HTTPException(status.HTTP_404_NOT_FOUND, "Member not found")
+    return member
 
 
-@household_router.delete("/members/{user_id}", status_code=204)
-async def remove_member(
-    user_id: uuid.UUID,
-    member: Member = Depends(require_member(*OWNER)),
+@household_router.patch("/members/{member_id}", response_model=schemas.MemberOut)
+async def update_member(
+    member_id: uuid.UUID,
+    body: schemas.MemberPatch,
+    caller: Caller = Depends(require_member()),
     db: AsyncSession = Depends(get_db),
 ):
-    membership = await db.get(Membership, (member.household_id, user_id))
-    if membership is None:
-        raise HTTPException(status.HTTP_404_NOT_FOUND, "Member not found")
-    await db.delete(membership)
+    member = await _get_member(db, caller.household_id, member_id)
+    if body.name is not None:
+        name = body.name.strip()
+        if await _name_taken(db, caller.household_id, name, but=member.id):
+            raise HTTPException(status.HTTP_409_CONFLICT, f"{name} is already in the household")
+        member.name = name
+    if body.password is not None:
+        member.password_hash = hash_password(body.password)
+    if body.sort_order is not None:
+        member.sort_order = body.sort_order
+    await db.commit()
+    return member
+
+
+@household_router.delete("/members/{member_id}", status_code=204)
+async def remove_member(
+    member_id: uuid.UUID,
+    caller: Caller = Depends(require_member()),
+    db: AsyncSession = Depends(get_db),
+):
+    """Removes someone but keeps the row, so their name stays on past items. Signs them out everywhere."""
+    member = await _get_member(db, caller.household_id, member_id)
+    member.removed_at = utcnow()
+    for session in await db.scalars(select(Session).where(Session.member_id == member.id)):
+        await db.delete(session)
     await publish(
         db,
         EventEnvelope(
             type=EventTypes.MEMBER_REMOVED,
-            household_id=member.household_id,
-            actor_user_id=member.user_id,
-            payload={"user_id": str(user_id)},
+            household_id=caller.household_id,
+            actor_member_id=caller.member_id,
+            payload={"member_id": str(member.id)},
         ),
     )
     await db.commit()
-
-# TODO: POST /api/invites/{token}/accept -> create Membership, publish MemberJoined.

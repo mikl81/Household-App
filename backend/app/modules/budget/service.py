@@ -1,149 +1,181 @@
-"""Budget rules: recording transactions, the month summary, bills."""
-from datetime import date
+"""Budget rules: categories, their monthly amounts, and transactions."""
+import uuid
 
 from fastapi import HTTPException, status
+from sqlalchemy import Uuid, column, delete, select, table, update
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from app.core.deps import Member
+from app.core.deps import Caller
 from app.core.events import EventEnvelope, EventTypes, publish
-from app.core.recurrence import expand_dates
 
 from . import repository
-from .models import RecurringBill, Transaction, TransactionSource
-from .schemas import CategorySpend, DailyTotal, MonthSummary, RecurringBillIn, TransactionIn
+from .models import INCOME, BudgetAmount, Category, Transaction
+from .schemas import AmountIn, CategoryIn, CategoryPatch, TransactionIn, TransactionPatch
+
+# Bills on the calendar are filed under a category too. They belong to the calendar
+# module, so removing a category refiles them through the table, not its model.
+_items = table("items", column("household_id", Uuid), column("category_id", Uuid))
 
 
-def month_bounds(month: date) -> tuple[date, date]:
-    start = month.replace(day=1)
-    end = date(start.year + (start.month == 12), start.month % 12 + 1, 1)
-    return start, end
+def _bad(code: int, msg: str) -> HTTPException:
+    return HTTPException(code, msg)
 
 
-async def record_transaction(
-    db: AsyncSession,
-    member: Member,
-    body: TransactionIn,
-    source: TransactionSource = TransactionSource.manual,
-    external_id: str | None = None,
-    commit: bool = True,
-) -> Transaction:
-    if not await repository.get_account(db, member.household_id, body.account_id):
-        raise HTTPException(status.HTTP_404_NOT_FOUND, "Account not found")
-    tx = Transaction(
-        household_id=member.household_id, source=source, external_id=external_id, **body.model_dump()
+async def _check_name(db: AsyncSession, caller: Caller, name: str, but: uuid.UUID | None = None) -> str:
+    name = name.strip()
+    if name.lower() == INCOME.lower():
+        raise _bad(422, f"{INCOME} is already a choice")
+    if await repository.name_taken(db, caller.household_id, name, but):
+        raise _bad(status.HTTP_409_CONFLICT, f"There is already a category called {name}")
+    return name
+
+
+async def get_category(db: AsyncSession, caller: Caller, category_id: uuid.UUID) -> Category:
+    category = await repository.get_category(db, caller.household_id, category_id)
+    if category is None:
+        raise _bad(status.HTTP_404_NOT_FOUND, "Category not found")
+    return category
+
+
+async def add_category(db: AsyncSession, caller: Caller, body: CategoryIn) -> Category:
+    category = Category(
+        household_id=caller.household_id,
+        name=await _check_name(db, caller, body.name),
+        sort_order=await repository.next_sort_order(db, caller.household_id),
     )
-    db.add(tx)
+    db.add(category)
+    await db.flush()
+    db.add(BudgetAmount(category_id=category.id, from_month=body.from_month, amount_cents=body.amount_cents))
+    await db.commit()
+    return category
+
+
+async def update_category(db: AsyncSession, caller: Caller, category_id: uuid.UUID, body: CategoryPatch) -> Category:
+    """Rename or reorder. Transactions and bills follow by id, so a rename is one update."""
+    category = await get_category(db, caller, category_id)
+    if body.name is not None:
+        category.name = await _check_name(db, caller, body.name, but=category.id)
+    if body.sort_order is not None:
+        category.sort_order = body.sort_order
+    await db.commit()
+    return category
+
+
+async def remove_category(db: AsyncSession, caller: Caller, category_id: uuid.UUID, move_to: uuid.UUID) -> None:
+    """Refile its transactions and bills under another category, then remove it and its amounts."""
+    category = await get_category(db, caller, category_id)
+    target = await get_category(db, caller, move_to)
+    if target.id == category.id:
+        raise _bad(422, "Pick a different category to move things to")
+    await db.execute(
+        update(Transaction)
+        .where(Transaction.household_id == caller.household_id, Transaction.category_id == category.id)
+        .values(category_id=target.id)
+    )
+    await db.execute(
+        update(_items)
+        .where(_items.c.household_id == caller.household_id, _items.c.category_id == category.id)
+        .values(category_id=target.id)
+    )
+    await db.execute(delete(BudgetAmount).where(BudgetAmount.category_id == category.id))
+    await db.delete(category)
+    await db.commit()
+
+
+async def set_amount(db: AsyncSession, caller: Caller, category_id: uuid.UUID, body: AmountIn) -> BudgetAmount:
+    """Sets a category's amount from a month on. Later months that set their own keep it."""
+    await get_category(db, caller, category_id)
+    row = await db.scalar(
+        select(BudgetAmount).where(
+            BudgetAmount.category_id == category_id,
+            BudgetAmount.from_month.is_(None) if body.from_month is None else BudgetAmount.from_month == body.from_month,
+        )
+    )
+    if row is None:
+        row = BudgetAmount(category_id=category_id, from_month=body.from_month, amount_cents=body.amount_cents)
+        db.add(row)
+    else:
+        row.amount_cents = body.amount_cents
+    await db.commit()
+    return row
+
+
+async def replace_amounts(
+    db: AsyncSession, caller: Caller, category_id: uuid.UUID, rows: list[AmountIn]
+) -> list[BudgetAmount]:
+    """Puts back a category's whole plan, which is how the app undoes a change."""
+    await get_category(db, caller, category_id)
+    months = [r.from_month for r in rows]
+    if len(set(months)) != len(months):
+        raise _bad(422, "Each month can appear once")
+    await db.execute(delete(BudgetAmount).where(BudgetAmount.category_id == category_id))
+    out = [BudgetAmount(category_id=category_id, from_month=r.from_month, amount_cents=r.amount_cents) for r in rows]
+    db.add_all(out)
+    await db.commit()
+    return out
+
+
+async def _check_category(db: AsyncSession, caller: Caller, tx: Transaction) -> None:
+    if tx.is_income:
+        tx.category_id = None
+        tx.amount_cents = abs(tx.amount_cents)
+    elif tx.category_id is None:
+        raise _bad(422, "Pick a category, or mark it as income")
+    else:
+        await get_category(db, caller, tx.category_id)
+
+
+class UnknownCategory(ValueError):
+    pass
+
+
+async def add_transactions(
+    db: AsyncSession,
+    household_id: uuid.UUID,
+    rows: list[TransactionIn],
+    actor_member_id: uuid.UUID | None,
+    upload_id: uuid.UUID | None = None,
+) -> list[Transaction]:
+    """Adds one or more transactions in one go (typed in, or kept from a statement picture). Caller commits."""
+    known = {c.id for c in await repository.list_categories(db, household_id)}
+    txs = []
+    for body in rows:
+        if not body.is_income and body.category_id not in known:
+            raise UnknownCategory("Category not found")
+        tx = Transaction(household_id=household_id, upload_id=upload_id, **body.model_dump())
+        db.add(tx)
+        txs.append(tx)
     await db.flush()
     await publish(
         db,
         EventEnvelope(
-            type=EventTypes.TRANSACTION_RECORDED,
-            household_id=member.household_id,
-            actor_user_id=member.user_id,
-            payload={
-                "transaction_id": str(tx.id),
-                "posted_on": tx.posted_on.isoformat(),
-                "amount_cents": tx.amount_cents,
-            },
+            type=EventTypes.TRANSACTIONS_RECORDED,
+            household_id=household_id,
+            actor_member_id=actor_member_id,
+            payload={"transaction_ids": [str(t.id) for t in txs], "dates": sorted({t.date.isoformat() for t in txs})},
         ),
     )
-    if commit:
-        await db.commit()
+    return txs
+
+
+async def get_transaction(db: AsyncSession, caller: Caller, tx_id: uuid.UUID) -> Transaction:
+    tx = await repository.get_transaction(db, caller.household_id, tx_id)
+    if tx is None:
+        raise _bad(status.HTTP_404_NOT_FOUND, "Transaction not found")
     return tx
 
 
-async def month_summary(db: AsyncSession, member: Member, month: date) -> MonthSummary:
-    start, end = month_bounds(month)
-    names = {c.id: c.name for c in await repository.list_categories(db, member.household_id)}
-    budgeted = {a.category_id: a.amount_cents + a.carried_over_cents
-                for a in await repository.list_allocations(db, member.household_id, start)}
-    by_category = [
-        CategorySpend(
-            category_id=cid,
-            name=names.get(cid, "Uncategorized"),
-            spent_cents=-int(total),
-            budgeted_cents=budgeted.get(cid, 0),
-        )
-        for cid, total in await repository.spend_by_category(db, member.household_id, start, end)
-    ]
-    by_day = [
-        DailyTotal(day=d, income_cents=int(i), expense_cents=int(e))
-        for d, i, e in await repository.totals_by_day(db, member.household_id, start, end)
-    ]
-    return MonthSummary(
-        month=start,
-        income_cents=sum(d.income_cents for d in by_day),
-        expense_cents=sum(d.expense_cents for d in by_day),
-        by_category=sorted(by_category, key=lambda c: -c.spent_cents),
-        by_day=by_day,
-    )
-
-
-async def create_bill(db: AsyncSession, member: Member, body: RecurringBillIn) -> RecurringBill:
-    bill = RecurringBill(household_id=member.household_id, **body.model_dump())
-    db.add(bill)
-    await db.flush()
-    # The calendar subscribes and shows each due date as a read-only item.
-    await publish(
-        db,
-        EventEnvelope(
-            type=EventTypes.BILL_SCHEDULED,
-            household_id=member.household_id,
-            actor_user_id=member.user_id,
-            payload={
-                "bill_id": str(bill.id),
-                "name": bill.name,
-                "amount_cents": bill.amount_cents,
-                "dtstart": bill.dtstart.isoformat(),
-                "rrule": bill.rrule,
-            },
-        ),
-    )
+async def update_transaction(db: AsyncSession, caller: Caller, tx_id: uuid.UUID, body: TransactionPatch) -> Transaction:
+    tx = await get_transaction(db, caller, tx_id)
+    for k, v in body.model_dump(include=body.model_fields_set).items():
+        setattr(tx, k, v)
+    if "category_id" in body.model_fields_set and body.category_id is not None and "is_income" not in body.model_fields_set:
+        tx.is_income = False  # picking a category means it is no longer income
+    await _check_category(db, caller, tx)
     await db.commit()
-    return bill
+    return tx
 
 
-def bill_due_dates(bill: RecurringBill, start: date, end: date) -> list[date]:
-    return expand_dates(bill.rrule, bill.dtstart, start, end)
-
-
-async def import_rows(
-    db: AsyncSession,
-    household_id,
-    account_id,
-    rows,
-    source: TransactionSource,
-    actor_user_id=None,
-) -> int:
-    """Insert imported rows, skipping ones already imported. Caller commits. Returns count added."""
-    if not await repository.get_account(db, household_id, account_id):
-        raise HTTPException(status.HTTP_404_NOT_FOUND, "Account not found")
-    seen = await repository.external_ids(db, household_id, [r.external_id for r in rows])
-    added = 0
-    for r in rows:
-        if r.external_id in seen:
-            continue
-        seen.add(r.external_id)
-        db.add(
-            Transaction(
-                household_id=household_id,
-                account_id=account_id,
-                posted_on=r.posted_on,
-                amount_cents=r.amount_cents,
-                description=r.description,
-                source=source,
-                external_id=r.external_id,
-            )
-        )
-        added += 1
-    if added:
-        await publish(
-            db,
-            EventEnvelope(
-                type=EventTypes.TRANSACTION_RECORDED,
-                household_id=household_id,
-                actor_user_id=actor_user_id,
-                payload={"imported": added, "source": source.value},
-            ),
-        )
-    return added
+async def delete_transaction(db: AsyncSession, caller: Caller, tx_id: uuid.UUID) -> None:
+    await db.delete(await get_transaction(db, caller, tx_id))
+    await db.commit()

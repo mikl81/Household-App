@@ -1,63 +1,88 @@
+import datetime as dt
 import uuid
-from datetime import date, datetime
+from typing import Literal
 
-from pydantic import BaseModel, ConfigDict, Field
+from pydantic import BaseModel, ConfigDict, Field, model_validator
 
-from .models import ItemKind
+from .models import ChorePicture, ItemType
 
 
-class EventIn(BaseModel):
-    kind: ItemKind = ItemKind.event
+class PersonIn(BaseModel):
+    """Someone in an item's Who: a member by id, or any name (a member's name is matched to them)."""
+
+    member_id: uuid.UUID | None = None
+    name: str | None = Field(default=None, max_length=120)
+
+    @model_validator(mode="after")
+    def one_of(self):
+        if self.member_id is None and not (self.name and self.name.strip()):
+            raise ValueError("Give a member_id or a name")
+        return self
+
+
+class PersonOut(BaseModel):
+    model_config = ConfigDict(from_attributes=True)
+    member_id: uuid.UUID | None
+    name: str
+
+
+class Repeat(BaseModel):
+    every: Literal["weekly", "biweekly", "monthly"]
+    until: dt.date
+
+
+class ItemFields(BaseModel):
+    time: dt.time | None = None
     title: str = Field(min_length=1, max_length=200)
-    description: str | None = None
-    location: str | None = None
-    dtstart: datetime = Field(description="Timezone-aware; stored as UTC")
-    duration_minutes: int = Field(default=60, ge=0)
-    all_day: bool = False
-    rrule: str | None = Field(default=None, examples=["FREQ=WEEKLY;BYDAY=TU"])
-    remind_minutes_before: int | None = None
-    attendee_ids: list[uuid.UUID] = []
+    where: str = Field(default="", max_length=255)
+    notes: str = ""
+    color: str | None = Field(default=None, max_length=40)
+    done: bool = False
+    everyone: bool = False
+    picture: ChorePicture | None = None
+    amount_cents: int | None = None
+    category_id: uuid.UUID | None = None
+    people: list[PersonIn] = []
 
 
-class EventOut(BaseModel):
-    """Full detail, for the pop-up when an item is clicked."""
+class ItemIn(ItemFields):
+    type: ItemType
+    date: dt.date
+    repeat: Repeat | None = None
 
+
+class ItemPatch(BaseModel):
+    """Only the fields sent change. `people` replaces the whole list."""
+
+    type: ItemType | None = None
+    date: dt.date | None = None
+    time: dt.time | None = None
+    title: str | None = Field(default=None, min_length=1, max_length=200)
+    where: str | None = Field(default=None, max_length=255)
+    notes: str | None = None
+    color: str | None = Field(default=None, max_length=40)
+    done: bool | None = None
+    everyone: bool | None = None
+    picture: ChorePicture | None = None
+    amount_cents: int | None = None
+    category_id: uuid.UUID | None = None
+    people: list[PersonIn] | None = None
+
+
+class ItemOut(BaseModel):
     model_config = ConfigDict(from_attributes=True)
     id: uuid.UUID
-    kind: ItemKind
+    type: ItemType
+    date: dt.date
+    time: dt.time | None
     title: str
-    description: str | None
-    location: str | None
-    dtstart: datetime
-    duration_minutes: int
-    all_day: bool
-    rrule: str | None
-    remind_minutes_before: int | None
-    read_only: bool
-    source_module: str | None
-    source_id: str | None
+    where: str
+    notes: str
+    color: str | None
+    done: bool
+    everyone: bool
+    series_id: uuid.UUID | None
+    picture: ChorePicture | None
     amount_cents: int | None
-
-
-class Occurrence(BaseModel):
-    """One item on one day of the month grid."""
-
-    event_id: uuid.UUID
-    kind: ItemKind
-    title: str
-    start: datetime  # household-local
-    end: datetime
-    all_day: bool
-    read_only: bool
-    amount_cents: int | None = None
-
-
-class Day(BaseModel):
-    day: date
-    items: list[Occurrence]
-
-
-class MonthView(BaseModel):
-    month: date
-    timezone: str
-    days: list[Day]
+    category_id: uuid.UUID | None
+    people: list[PersonOut]

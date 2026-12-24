@@ -1,138 +1,123 @@
-"""Calendar rules: month expansion, creating items, derived items from other modules."""
+"""Calendar rules: adding (with repeats), editing, ticking off and deleting items."""
+import calendar
+import datetime as dt
 import uuid
-from collections import defaultdict
-from datetime import date, datetime, time, timedelta, timezone
-from zoneinfo import ZoneInfo
 
 from fastapi import HTTPException, status
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from app.core.deps import Member
-from app.core.events import EventEnvelope, EventTypes, publish
-from app.core.models import Household, Role
-from app.core.recurrence import expand
+from app.core.deps import Caller
 
 from . import repository
-from .models import Event, EventAttendee, ItemKind
-from .schemas import Day, EventIn, MonthView, Occurrence
+from .models import Item, ItemPerson, ItemType
+from .schemas import ItemIn, ItemPatch, PersonIn, Repeat
+
+MAX_REPEATS = 400  # a little over a year of weekly items, more than the form offers
 
 
-def occurrences(
-    events: list[Event], exceptions, window_start: datetime, window_end: datetime, tz: str
-) -> list[Occurrence]:
-    """Expand events into occurrences in the window, applying moved/cancelled exceptions."""
-    zone = ZoneInfo(tz)
-    by_event = defaultdict(list)
-    for ex in exceptions:
-        by_event[ex.event_id].append(ex)
-    out: list[Occurrence] = []
-    for ev in events:
-        start = _aware(ev.dtstart)
-        skip = {_aware(x.original_start) for x in by_event[ev.id]}
-        starts = expand(ev.rrule, start, window_start, window_end, skip)
-        starts += [
-            _aware(x.new_start)
-            for x in by_event[ev.id]
-            if x.new_start and not x.cancelled and window_start <= _aware(x.new_start) < window_end
-        ]
-        for s in starts:
-            local = s.astimezone(zone)
-            out.append(
-                Occurrence(
-                    event_id=ev.id,
-                    kind=ev.kind,
-                    title=ev.title,
-                    start=local,
-                    end=local + timedelta(minutes=ev.duration_minutes),
-                    all_day=ev.all_day,
-                    read_only=ev.read_only,
-                    amount_cents=ev.amount_cents,
-                )
-            )
-    return sorted(out, key=lambda o: (not o.all_day, o.start))
+def occurrences(start: dt.date, repeat: Repeat | None) -> list[dt.date]:
+    """Every date from start to repeat.until (inclusive). Monthly keeps the day of the month where it can."""
+    if repeat is None or repeat.until < start:
+        return [start]
+    out: list[dt.date] = []
+    n = 0
+    while len(out) < MAX_REPEATS:
+        if repeat.every == "monthly":
+            y, m = divmod(start.month - 1 + n, 12)
+            year, month = start.year + y, m + 1
+            k = dt.date(year, month, min(start.day, calendar.monthrange(year, month)[1]))
+        else:
+            k = start + dt.timedelta(days=n * (7 if repeat.every == "weekly" else 14))
+        if k > repeat.until:
+            break
+        out.append(k)
+        n += 1
+    return out
 
 
-async def month_view(db: AsyncSession, member: Member, month: date) -> MonthView:
-    household = await db.get(Household, member.household_id)
-    zone = ZoneInfo(household.timezone)
-    first = month.replace(day=1)
-    nxt = date(first.year + (first.month == 12), first.month % 12 + 1, 1)
-    window_start = datetime.combine(first, time.min, zone).astimezone(timezone.utc)
-    window_end = datetime.combine(nxt, time.min, zone).astimezone(timezone.utc)
-
-    events = await repository.candidates(db, member.household_id, window_start, window_end)
-    exceptions = await repository.exceptions_for(db, member.household_id, [e.id for e in events])
-    grouped: dict[date, list[Occurrence]] = defaultdict(list)
-    for occ in occurrences(events, exceptions, window_start, window_end, household.timezone):
-        grouped[occ.start.date()].append(occ)
-
-    days = []
-    d = first
-    while d < nxt:
-        days.append(Day(day=d, items=grouped.get(d, [])))
-        d += timedelta(days=1)
-    return MonthView(month=first, timezone=household.timezone, days=days)
+def _bad(msg: str) -> HTTPException:
+    return HTTPException(422, msg)
 
 
-async def create_event(db: AsyncSession, member: Member, body: EventIn) -> Event:
-    if body.kind in (ItemKind.chore, ItemKind.bill):
-        raise HTTPException(status.HTTP_422_UNPROCESSABLE_ENTITY, "Chores and bills come from their own modules")
-    data = body.model_dump(exclude={"attendee_ids"})
-    data["dtstart"] = body.dtstart.astimezone(timezone.utc)
-    event = Event(household_id=member.household_id, created_by=member.user_id, **data)
-    db.add(event)
-    await db.flush()
-    for uid in body.attendee_ids:
-        db.add(EventAttendee(household_id=member.household_id, event_id=event.id, user_id=uid))
-    await publish(db, _event_envelope(EventTypes.EVENT_CREATED, event, member.user_id))
+async def _people(db: AsyncSession, caller: Caller, people: list[PersonIn]) -> list[ItemPerson]:
+    """Resolve each person to a member where possible, keeping the name as written."""
+    members = await repository.current_members(db, caller.household_id)
+    by_name = {m.name.lower(): m for m in members}
+    out: list[ItemPerson] = []
+    for n, p in enumerate(people):
+        if p.member_id is not None:
+            m = await repository.member(db, caller.household_id, p.member_id)
+            if m is None:
+                raise _bad("That person isn't in this household")
+            out.append(ItemPerson(position=n, member_id=m.id, name=m.name))
+        else:
+            name = p.name.strip()
+            m = by_name.get(name.lower())
+            out.append(ItemPerson(position=n, member_id=m.id if m else None, name=m.name if m else name))
+    return out
+
+
+async def _check(db: AsyncSession, caller: Caller, item: Item) -> None:
+    """The rules the form enforces, plus the ones the database checks, with readable errors."""
+    if item.type == ItemType.bill:
+        if item.amount_cents is None or item.amount_cents <= 0:
+            raise _bad("Enter the amount due")
+        if item.category_id is None or not await repository.category_exists(db, caller.household_id, item.category_id):
+            raise _bad("Pick the budget category this bill comes out of")
+        item.time, item.where, item.everyone, item.picture = None, "", False, None
+        item.people = []
+    else:
+        item.amount_cents = item.category_id = None
+        if item.type != ItemType.chore:
+            item.picture = None
+
+
+async def create(db: AsyncSession, caller: Caller, body: ItemIn) -> list[Item]:
+    dates = occurrences(body.date, body.repeat)
+    series_id = uuid.uuid4() if len(dates) > 1 else None
+    fields = body.model_dump(exclude={"date", "repeat", "people"})
+    items = []
+    for k in dates:
+        item = Item(household_id=caller.household_id, date=k, series_id=series_id, **fields)
+        item.people = await _people(db, caller, body.people)
+        await _check(db, caller, item)
+        db.add(item)
+        items.append(item)
     await db.commit()
-    return event
+    return items
 
 
-def can_edit(member: Member, event: Event) -> bool:
-    """Children may only edit events they created; derived items are never editable here."""
-    if event.read_only:
-        return False
-    return member.role != Role.child or event.created_by == member.user_id
+async def _get(db: AsyncSession, caller: Caller, item_id: uuid.UUID) -> Item:
+    item = await repository.get_item(db, caller.household_id, item_id)
+    if item is None:
+        raise HTTPException(status.HTTP_404_NOT_FOUND, "Item not found")
+    return item
 
 
-async def upsert_derived(
-    db: AsyncSession,
-    household_id: uuid.UUID,
-    module: str,
-    source_id: str,
-    kind: ItemKind,
-    title: str,
-    dtstart: datetime,
-    rrule: str | None = None,
-    all_day: bool = True,
-    amount_cents: int | None = None,
-) -> Event:
-    event = await repository.get_derived(db, household_id, module, source_id)
-    if event is None:
-        event = Event(household_id=household_id, source_module=module, source_id=source_id)
-        db.add(event)
-    event.kind, event.title, event.dtstart = kind, title, dtstart
-    event.rrule, event.all_day, event.amount_cents = rrule, all_day, amount_cents
-    event.duration_minutes = 0 if all_day else event.duration_minutes or 60
-    return event
+async def update(db: AsyncSession, caller: Caller, item_id: uuid.UUID, body: ItemPatch, series: bool) -> list[Item]:
+    """Change one item, or with series=True this one and the later ones in its series.
+
+    A new date applies to this item only, since each repeat has its own date.
+    """
+    item = await _get(db, caller, item_id)
+    targets = await repository.rest_of_series(db, caller.household_id, item) if series else [item]
+    changes = body.model_dump(include=body.model_fields_set - {"people"})
+    for t in targets:
+        for k, v in changes.items():
+            if k == "date" and t is not item:
+                continue
+            setattr(t, k, v)
+        if body.people is not None:
+            t.people = await _people(db, caller, body.people)
+        await _check(db, caller, t)
+    await db.commit()
+    return targets
 
 
-def _event_envelope(type_: str, event: Event, actor) -> EventEnvelope:
-    return EventEnvelope(
-        type=type_,
-        household_id=event.household_id,
-        actor_user_id=actor,
-        payload={
-            "event_id": str(event.id),
-            "kind": event.kind.value,
-            "dtstart": event.dtstart.isoformat(),
-            "duration_minutes": event.duration_minutes,
-            "rrule": event.rrule,
-        },
-    )
-
-
-def _aware(dt: datetime) -> datetime:
-    """SQLite drops tzinfo; PostgreSQL keeps it. Treat naive values as UTC."""
-    return dt if dt.tzinfo else dt.replace(tzinfo=timezone.utc)
+async def delete(db: AsyncSession, caller: Caller, item_id: uuid.UUID, series: bool) -> int:
+    item = await _get(db, caller, item_id)
+    targets = await repository.rest_of_series(db, caller.household_id, item) if series else [item]
+    for t in targets:
+        await db.delete(t)
+    await db.commit()
+    return len(targets)

@@ -1,64 +1,82 @@
+"""Calendar tables: everything shown on a day, and the people on it."""
 import enum
+import datetime as dt
 import uuid
-from datetime import datetime
 
-from sqlalchemy import Boolean, DateTime, Enum, ForeignKey, Integer, String, Text, UniqueConstraint, Uuid
-from sqlalchemy.orm import Mapped, mapped_column
+from sqlalchemy import (
+    BigInteger, Boolean, CheckConstraint, Date, Enum, ForeignKey, Index, String, Text, Time, Uuid,
+)
+from sqlalchemy.orm import Mapped, mapped_column, relationship
 
 from app.core.db import Base, HouseholdScoped, IdMixin, TimestampMixin
 
 
-class ItemKind(str, enum.Enum):
+class ItemType(str, enum.Enum):
     event = "event"
     task = "task"
     errand = "errand"
-    chore = "chore"  # derived from ChoreAssigned, read-only here
-    bill = "bill"  # derived from BillScheduled, read-only here
+    chore = "chore"
+    bill = "bill"
 
 
-class Event(IdMixin, HouseholdScoped, TimestampMixin, Base):
-    __tablename__ = "events"
-    __table_args__ = (UniqueConstraint("household_id", "source_module", "source_id"),)
-    kind: Mapped[ItemKind] = mapped_column(Enum(ItemKind, name="calendar_item_kind"), default=ItemKind.event)
+class ChorePicture(str, enum.Enum):
+    clean = "clean"
+    trash = "trash"
+    laundry = "laundry"
+    dishes = "dishes"
+    plants = "plants"
+    vacuum = "vacuum"
+    bathroom = "bathroom"
+    pet = "pet"
+    bed = "bed"
+    cooking = "cooking"
+
+
+class Item(IdMixin, HouseholdScoped, TimestampMixin, Base):
+    """One thing on one day: an event, task, errand, chore or bill.
+
+    A repeating item is one row per date; the rows share series_id.
+    Bills need amount_cents and category_id; only chores have a picture.
+    """
+
+    __tablename__ = "items"
+    __table_args__ = (
+        CheckConstraint(
+            "(type = 'bill') = (amount_cents IS NOT NULL AND category_id IS NOT NULL)", name="bill_fields"
+        ),
+        CheckConstraint("picture IS NULL OR type = 'chore'", name="chore_picture"),
+        Index("ix_items_household_id_date", "household_id", "date"),
+    )
+    type: Mapped[ItemType] = mapped_column(Enum(ItemType, name="item_type"))
+    date: Mapped[dt.date] = mapped_column(Date)
+    time: Mapped[dt.time | None] = mapped_column(Time, nullable=True)  # empty = all day
     title: Mapped[str] = mapped_column(String(200))
-    description: Mapped[str | None] = mapped_column(Text, nullable=True)
-    location: Mapped[str | None] = mapped_column(String(255), nullable=True)
-    dtstart: Mapped[datetime] = mapped_column(DateTime(timezone=True), index=True)  # UTC
-    duration_minutes: Mapped[int] = mapped_column(Integer, default=60)
-    all_day: Mapped[bool] = mapped_column(Boolean, default=False)
-    rrule: Mapped[str | None] = mapped_column(String(255), nullable=True)
-    remind_minutes_before: Mapped[int | None] = mapped_column(Integer, nullable=True)
-    created_by: Mapped[uuid.UUID | None] = mapped_column(Uuid, ForeignKey("users.id", ondelete="SET NULL"), nullable=True)
-    # Derived items point back at their origin, e.g. ("budget", bill_id).
-    source_module: Mapped[str | None] = mapped_column(String(40), nullable=True)
-    source_id: Mapped[str | None] = mapped_column(String(64), nullable=True)
-    amount_cents: Mapped[int | None] = mapped_column(Integer, nullable=True)  # bills only
+    where: Mapped[str] = mapped_column(String(255), default="")
+    notes: Mapped[str] = mapped_column(Text, default="")
+    color: Mapped[str | None] = mapped_column(String(40), nullable=True)  # empty = the type's colour
+    done: Mapped[bool] = mapped_column(Boolean, default=False)  # for a bill: paid
+    everyone: Mapped[bool] = mapped_column(Boolean, default=False)
+    series_id: Mapped[uuid.UUID | None] = mapped_column(Uuid, nullable=True, index=True)
+    picture: Mapped[ChorePicture | None] = mapped_column(Enum(ChorePicture, name="chore_picture"), nullable=True)
+    amount_cents: Mapped[int | None] = mapped_column(BigInteger, nullable=True)
+    # Budget categories belong to the budget module; the FK is by table name only.
+    category_id: Mapped[uuid.UUID | None] = mapped_column(
+        Uuid, ForeignKey("categories.id", ondelete="RESTRICT"), nullable=True, index=True
+    )
 
-    @property
-    def read_only(self) -> bool:
-        return self.source_module is not None
-
-
-class EventException(IdMixin, HouseholdScoped, Base):
-    """A single occurrence that was moved or cancelled."""
-
-    __tablename__ = "event_exceptions"
-    event_id: Mapped[uuid.UUID] = mapped_column(Uuid, ForeignKey("events.id", ondelete="CASCADE"), index=True)
-    original_start: Mapped[datetime] = mapped_column(DateTime(timezone=True))
-    cancelled: Mapped[bool] = mapped_column(Boolean, default=False)
-    new_start: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
-    completed_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+    people: Mapped[list["ItemPerson"]] = relationship(
+        cascade="all, delete-orphan", lazy="selectin", order_by="ItemPerson.position"
+    )
 
 
-class EventAttendee(HouseholdScoped, Base):
-    __tablename__ = "event_attendees"
-    event_id: Mapped[uuid.UUID] = mapped_column(Uuid, ForeignKey("events.id", ondelete="CASCADE"), primary_key=True)
-    user_id: Mapped[uuid.UUID] = mapped_column(Uuid, ForeignKey("users.id", ondelete="CASCADE"), primary_key=True)
+class ItemPerson(Base):
+    """A person named in an item's Who. member_id is set when they are a household member;
+    name keeps the name as written, so a helper or a removed member still shows."""
 
-
-class CalendarFeed(IdMixin, HouseholdScoped, TimestampMixin, Base):
-    """Long-lived read-only token for the /calendar.ics subscription URL."""
-
-    __tablename__ = "calendar_feeds"
-    token_hash: Mapped[str] = mapped_column(String(128), unique=True)
-    revoked: Mapped[bool] = mapped_column(Boolean, default=False)
+    __tablename__ = "item_people"
+    item_id: Mapped[uuid.UUID] = mapped_column(Uuid, ForeignKey("items.id", ondelete="CASCADE"), primary_key=True)
+    position: Mapped[int] = mapped_column(primary_key=True)
+    member_id: Mapped[uuid.UUID | None] = mapped_column(
+        Uuid, ForeignKey("members.id", ondelete="SET NULL"), nullable=True, index=True
+    )
+    name: Mapped[str] = mapped_column(String(120))

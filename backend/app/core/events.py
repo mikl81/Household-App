@@ -33,7 +33,7 @@ class EventEnvelope(BaseModel):
     id: uuid.UUID = Field(default_factory=uuid.uuid4)
     type: str
     household_id: uuid.UUID
-    actor_user_id: uuid.UUID | None = None
+    actor_member_id: uuid.UUID | None = None
     occurred_at: datetime = Field(default_factory=utcnow)
     version: int = 1
     payload: dict[str, Any] = Field(default_factory=dict)
@@ -43,21 +43,11 @@ class EventTypes:
     """Every event in the system. Add new ones here so the catalogue stays in one place."""
 
     # Core
-    MEMBER_JOINED = "MemberJoined"
     MEMBER_REMOVED = "MemberRemoved"
-    # Chores
-    CHORE_ASSIGNED = "ChoreAssigned"
-    CHORE_COMPLETED = "ChoreCompleted"
     # Budget
-    BILL_SCHEDULED = "BillScheduled"
-    BILL_DUE = "BillDue"  # published by the worker
-    TRANSACTION_RECORDED = "TransactionRecorded"
-    # Calendar
-    EVENT_CREATED = "EventCreated"
-    EVENT_UPDATED = "EventUpdated"
-    EVENT_REMINDER_DUE = "EventReminderDue"  # published by the worker
+    TRANSACTIONS_RECORDED = "TransactionsRecorded"
     # Uploads
-    STATEMENT_PARSED = "StatementParsed"
+    STATEMENT_REVIEWED = "StatementReviewed"
 
 
 Handler = Callable[[EventEnvelope, AsyncSession], Awaitable[None]]
@@ -67,7 +57,7 @@ _inprocess: dict[str, list[Handler]] = defaultdict(list)
 
 
 def period_id(key: str) -> uuid.UUID:
-    """Deterministic event ID for worker-published events, e.g. 'billdue:{bill}:{date}'.
+    """Deterministic event ID for worker-published events, e.g. 'parse:{upload_id}'.
 
     A retried job republishes the same ID, and idempotent handlers ignore it.
     """

@@ -1,8 +1,10 @@
 # Household App backend
 
-FastAPI modular monolith from the architecture doc: one shared core, five feature
-modules, PostgreSQL, Redis and an ARQ worker. This is a scaffold: each part has
-working models, routes and tests for its main flow, with `TODO`s marking what's next.
+FastAPI modular monolith: one shared core, three feature modules, PostgreSQL,
+Redis and an ARQ worker. The database holds what the React app's screens need and
+nothing more: see the reviewed ERD (https://claude.ai/artifact/69sCzGWLgrRHoWQf6aTEdG).
+Counts on the tabs, month totals, the pie chart and the heat maps are worked out by
+the app from these tables, so none of them is stored.
 
 ## Run it
 
@@ -17,7 +19,8 @@ arq app.worker.settings.WorkerSettings
 pytest                             # uses SQLite; set HH_DATABASE_URL to run on Postgres
 ```
 
-Migrations: `alembic/versions/0001_initial_schema.py` creates every table. Run
+Migrations: `0001_initial_schema.py` was the first scaffold; `0002_schema_from_the_app.py`
+drops it and creates the current tables (the app only ever ran on sample data). Run
 `alembic upgrade head` (the root `compose.yaml` does this for you). For new tables,
 `alembic revision --autogenerate -m "..."` against Postgres. Row-level-security
 policies are still a TODO (the template in `alembic/script.py.mako` shows how).
@@ -25,6 +28,23 @@ policies are still a TODO (the template in `alembic/script.py.mako` shows how).
 To host the whole app (front end included) on a PC, use the root `compose.yaml`:
 see [../HOSTING.md](../HOSTING.md). The `docker-compose.yml` here is for backend
 development only.
+
+## Tables
+
+| Table | What it holds |
+|---|---|
+| `households` | One family, and the time zone that decides what "today" is |
+| `members` | The people in it. They sign in with name and password; removing someone sets `removed_at` so their name stays on old items |
+| `sessions` | Who is signed in on a device (hash of the cookie) |
+| `items` | Everything on a day: events, tasks, errands, chores and bills. Repeats are one row per date sharing `series_id`. Bills need `amount_cents` and `category_id`; only chores have a `picture`. `done` is the tick (paid, for a bill) |
+| `item_people` | The Who on an item: a member, or any name as written |
+| `categories` | Budget categories, in the household's order. "Income" is a fixed choice, not a row |
+| `budget_amounts` | A category's monthly amount from `from_month` on (empty = from the start), until a later row changes it |
+| `transactions` | Money in and out. Income has no category and is positive; `upload_id` marks rows from a statement picture |
+| `uploads` | A statement picture being read. The picture is deleted as soon as it has been read, and the found rows once they are added |
+| `outbox_events`, `processed_events` | Worker plumbing for events between modules |
+
+Settings (light or dark, colour palette, Home Screen icon) stay on each device and are not stored.
 
 ## Layout
 
@@ -34,61 +54,53 @@ app/
   core/                 shared core (every module depends on it; it depends on none)
     config.py           settings (HH_* env vars)
     db.py               engine, Base, HouseholdScoped mixin, RLS set_household()
-    models.py           users, oauth_identities, households, memberships, invites, sessions, outbox_events
-    deps.py             require_member(*roles): session cookie, CSRF, membership, role check
+    models.py           households, members, sessions, outbox_events, processed_events
+    deps.py             require_member(): session cookie, CSRF, household check
     events.py           event envelope, catalogue, publish() to outbox, @on subscribers, @idempotent
-    recurrence.py       RRULE expansion shared by calendar events and recurring bills
     security.py         Argon2id passwords, opaque tokens
-    router.py           /api/auth, /api/households, /api/h/{id}/members|invites
+    router.py           /api/households, /api/auth (sign-in by name), /api/h/{id}/members
   modules/
     _template/          copy this to start a new module
-    budget/             accounts, categories, transactions, allocations, bills, CSV import, month summary
-    calendar/           events/tasks/errands, RRULE month view, derived chore/bill items, iCal feed
-    chores/             chores, rotation strategies (backtracking, round-robin, least-recent), completions
-    uploads/            bank statement pictures -> review -> StatementParsed -> budget transactions
-    notifications/      bill-due, event-reminder and chore notifications, web push, SSE live stream
+    calendar/           items and the people on them, repeats as a series
+    budget/             categories, monthly amounts, transactions
+    uploads/            statement pictures -> rows to review -> transactions
   worker/
-    settings.py         ARQ WorkerSettings: every module's jobs and cron schedules
+    settings.py         ARQ WorkerSettings: every module's jobs
     dispatcher.py       outbox -> one job per durable subscriber + Redis pub/sub
 ```
 
 Every module has the same files: `models`, `schemas`, `repository` (always filters
-on `household_id`), `service` (writes + `publish()` in one transaction), `router`,
-`subscribers` and `jobs`. Modules never import each other; they talk through events.
+on `household_id`), `service`, `router`, `subscribers` and `jobs`. Modules never
+import each other; they talk through events. Where one table points at another
+module's (a bill's category, a transaction's upload) the foreign key is by table
+name only.
 
 ## Events
 
 | Event | Publisher | Subscribers |
 |---|---|---|
-| MemberJoined / MemberRemoved | core | chores |
-| ChoreAssigned | chores | calendar, notifications |
-| ChoreCompleted | chores | budget (allowance) |
-| BillScheduled | budget | calendar |
-| BillDue | budget worker job | notifications |
-| TransactionRecorded | budget | live updates |
-| EventCreated / EventUpdated | calendar | chores |
-| EventReminderDue | calendar worker job | notifications |
-| StatementParsed | uploads | budget |
+| MemberRemoved | core | (live updates) |
+| StatementReviewed | uploads | budget: adds the kept rows as transactions |
+| TransactionsRecorded | budget | (live updates) |
 
-Every event also goes to the household's Redis channel, which feeds
-`GET /api/h/{id}/notifications/stream` (SSE) for live updates in open browsers.
+Every event also goes to the household's Redis channel for live updates.
 
-## How the requirements map to endpoints
+## Endpoints
 
-| Requirement | Where |
+All under `/api/h/{household_id}` unless noted.
+
+| Screen | Endpoints |
 |---|---|
-| Spreadsheet-style budget | `budget` categories, transactions, `budget_allocations` (one per category per month) |
-| Month calendar with daily income/expense | `GET calendar/month` + `GET budget/summary` → `by_day` |
-| Statement / screenshot upload | `POST uploads/statements`, worker `parse_statement`, `POST .../confirm` |
-| Events, tasks, errands and chores per day | calendar item `kind`: event, task, errand, chore, bill |
-| Click an item for detail | `GET calendar/events/{id}` |
-| Budget pie chart and heat map | `GET budget/summary` → `by_category`, `by_day` |
-| Notifications | `notifications` module, SSE stream, worker delivery |
+| Create household, sign in, sign out | `POST /api/households`, `POST /api/auth/sign-in`, `POST /api/auth/sign-out`, `GET /api/auth/me` |
+| Settings: people | `GET/POST members`, `PATCH/DELETE members/{id}` |
+| Home, Calendar, Events, Chores, item pop-up and form | `GET calendar/items?start&end`, `POST calendar/items` (with `repeat`), `PATCH/DELETE calendar/items/{id}?series=` |
+| Budget sheet and categories | `GET/POST budget/categories`, `PATCH budget/categories/{id}`, `DELETE budget/categories/{id}?move_to=` |
+| Monthly amounts | `GET budget/amounts`, `PUT budget/categories/{id}/amounts`, `PUT budget/categories/{id}/plan` (undo) |
+| Transactions | `GET budget/transactions?start&end`, `POST budget/transactions` (one or many), `PATCH/DELETE budget/transactions/{id}` |
+| Upload statement | `POST uploads`, `GET uploads/{id}`, `POST uploads/{id}/add`, `DELETE uploads/{id}` |
 
 ## Main TODOs
 
-- Google OIDC sign-in, invite acceptance, allocation grid editing, event edits and exceptions
+- Connect the React app's store (`frontend/src/state/household.tsx`) to these endpoints
 - A real `StatementReader` (vision model or OCR) in `uploads/readers.py`
-- Port the existing dinner-duty scheduler into `chores/strategies.py` `Backtracking`
-- Web push/email delivery, month rollover and autopost jobs
-- Initial Alembic migration with RLS policies, and the two-household tenancy suite on Postgres
+- Row-level security policies in a migration, and the two-household tenancy suite on Postgres

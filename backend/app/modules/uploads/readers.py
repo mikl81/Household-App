@@ -7,23 +7,25 @@ parsing. Tests use FakeReader.
 from pathlib import Path
 from typing import Protocol
 
-from .schemas import ParsedRow
+from .schemas import FoundRow
 
 
 class StatementReader(Protocol):
-    async def read(self, path: Path, content_type: str) -> list[ParsedRow]: ...
+    async def read(self, path: Path, content_type: str) -> list[FoundRow]: ...
 
 
 class NotConfiguredReader:
-    async def read(self, path: Path, content_type: str) -> list[ParsedRow]:
+    async def read(self, path: Path, content_type: str) -> list[FoundRow]:
         raise RuntimeError("No statement reader configured yet")
 
 
 class FakeReader:
-    def __init__(self, rows: list[ParsedRow]):
-        self._rows = rows
+    def __init__(self, rows: list[FoundRow], fail: bool = False):
+        self._rows, self._fail = rows, fail
 
-    async def read(self, path: Path, content_type: str) -> list[ParsedRow]:
+    async def read(self, path: Path, content_type: str) -> list[FoundRow]:
+        if self._fail:
+            raise RuntimeError("Couldn't read that picture")
         return list(self._rows)
 
 

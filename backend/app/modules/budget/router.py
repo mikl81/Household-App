@@ -1,100 +1,103 @@
-"""Budget routes. Viewing and editing are adults-only (children can't see the budget)."""
-import uuid
-from datetime import date
+"""Budget routes: the categories, their monthly amounts and transactions behind the Budget page.
 
-from fastapi import APIRouter, Depends, File, Form, Query, UploadFile
+Spent, left, the pie chart and the heat maps are added up by the app from these.
+"""
+import datetime as dt
+import uuid
+
+from fastapi import APIRouter, Depends, HTTPException, Query
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core.db import get_db
-from app.core.deps import ADULTS, Member, require_member
+from app.core.deps import Caller, require_member
 
 from . import repository, service
-from .importers import CsvImportSource
-from .models import Account, Category, TransactionSource
 from .schemas import (
-    AccountIn, AccountOut, CategoryIn, CategoryOut, MonthSummary,
-    RecurringBillIn, RecurringBillOut, TransactionIn, TransactionOut,
+    AmountIn, AmountOut, CategoryIn, CategoryOut, CategoryPatch, TransactionIn, TransactionOut, TransactionPatch,
 )
 
 router = APIRouter(prefix="/api/h/{household_id}/budget", tags=["budget"])
-adult = require_member(*ADULTS)
-
-
-@router.get("/accounts", response_model=list[AccountOut])
-async def list_accounts(member: Member = Depends(adult), db: AsyncSession = Depends(get_db)):
-    return await repository.list_accounts(db, member.household_id)
-
-
-@router.post("/accounts", response_model=AccountOut, status_code=201)
-async def create_account(body: AccountIn, member: Member = Depends(adult), db: AsyncSession = Depends(get_db)):
-    account = Account(household_id=member.household_id, **body.model_dump())
-    db.add(account)
-    await db.commit()
-    return account
+anyone = require_member()
 
 
 @router.get("/categories", response_model=list[CategoryOut])
-async def list_categories(member: Member = Depends(adult), db: AsyncSession = Depends(get_db)):
-    return await repository.list_categories(db, member.household_id)
+async def list_categories(caller: Caller = Depends(anyone), db: AsyncSession = Depends(get_db)):
+    return await repository.list_categories(db, caller.household_id)
 
 
 @router.post("/categories", response_model=CategoryOut, status_code=201)
-async def create_category(body: CategoryIn, member: Member = Depends(adult), db: AsyncSession = Depends(get_db)):
-    category = Category(household_id=member.household_id, **body.model_dump())
-    db.add(category)
-    await db.commit()
-    return category
+async def add_category(body: CategoryIn, caller: Caller = Depends(anyone), db: AsyncSession = Depends(get_db)):
+    return await service.add_category(db, caller, body)
+
+
+@router.patch("/categories/{category_id}", response_model=CategoryOut)
+async def update_category(
+    category_id: uuid.UUID, body: CategoryPatch, caller: Caller = Depends(anyone), db: AsyncSession = Depends(get_db)
+):
+    return await service.update_category(db, caller, category_id, body)
+
+
+@router.delete("/categories/{category_id}", status_code=204)
+async def remove_category(
+    category_id: uuid.UUID,
+    move_to: uuid.UUID = Query(description="The category its transactions and bills move to"),
+    caller: Caller = Depends(anyone),
+    db: AsyncSession = Depends(get_db),
+):
+    await service.remove_category(db, caller, category_id, move_to)
+
+
+@router.get("/amounts", response_model=list[AmountOut])
+async def list_amounts(caller: Caller = Depends(anyone), db: AsyncSession = Depends(get_db)):
+    """Every category's amounts by the month each starts. The amount in force in a month is
+    the latest one that started by then."""
+    return await repository.list_amounts(db, caller.household_id)
+
+
+@router.put("/categories/{category_id}/amounts", response_model=AmountOut)
+async def set_amount(
+    category_id: uuid.UUID, body: AmountIn, caller: Caller = Depends(anyone), db: AsyncSession = Depends(get_db)
+):
+    return await service.set_amount(db, caller, category_id, body)
+
+
+@router.put("/categories/{category_id}/plan", response_model=list[AmountOut])
+async def replace_plan(
+    category_id: uuid.UUID, body: list[AmountIn], caller: Caller = Depends(anyone), db: AsyncSession = Depends(get_db)
+):
+    """Replaces all of a category's amounts, to undo a change."""
+    return await service.replace_amounts(db, caller, category_id, body)
 
 
 @router.get("/transactions", response_model=list[TransactionOut])
 async def list_transactions(
-    month: date = Query(description="Any day in the month"),
-    member: Member = Depends(adult),
+    start: dt.date = Query(description="First day, inclusive"),
+    end: dt.date = Query(description="Last day, inclusive"),
+    caller: Caller = Depends(anyone),
     db: AsyncSession = Depends(get_db),
 ):
-    start, end = service.month_bounds(month)
-    return await repository.list_transactions(db, member.household_id, start, end)
+    return await repository.list_transactions(db, caller.household_id, start, end)
 
 
-@router.post("/transactions", response_model=TransactionOut, status_code=201)
-async def create_transaction(
-    body: TransactionIn, member: Member = Depends(adult), db: AsyncSession = Depends(get_db)
+@router.post("/transactions", response_model=list[TransactionOut], status_code=201)
+async def add_transactions(
+    body: list[TransactionIn], caller: Caller = Depends(anyone), db: AsyncSession = Depends(get_db)
 ):
-    return await service.record_transaction(db, member, body)
-
-
-@router.post("/transactions/import-csv")
-async def import_csv(
-    account_id: uuid.UUID = Form(...),
-    file: UploadFile = File(...),
-    member: Member = Depends(adult),
-    db: AsyncSession = Depends(get_db),
-):
-    rows = CsvImportSource((await file.read()).decode("utf-8-sig")).rows()
-    added = await service.import_rows(
-        db, member.household_id, account_id, rows, TransactionSource.csv, member.user_id
-    )
+    try:
+        txs = await service.add_transactions(db, caller.household_id, body, caller.member_id)
+    except service.UnknownCategory as e:
+        raise HTTPException(422, str(e)) from None
     await db.commit()
-    return {"imported": added, "skipped": len(rows) - added}
+    return txs
 
 
-@router.get("/summary", response_model=MonthSummary)
-async def summary(
-    month: date = Query(description="Any day in the month"),
-    member: Member = Depends(adult),
-    db: AsyncSession = Depends(get_db),
+@router.patch("/transactions/{tx_id}", response_model=TransactionOut)
+async def update_transaction(
+    tx_id: uuid.UUID, body: TransactionPatch, caller: Caller = Depends(anyone), db: AsyncSession = Depends(get_db)
 ):
-    """Pie chart (by_category), heat map and calendar day totals (by_day)."""
-    return await service.month_summary(db, member, month)
+    return await service.update_transaction(db, caller, tx_id, body)
 
 
-@router.get("/bills", response_model=list[RecurringBillOut])
-async def list_bills(member: Member = Depends(adult), db: AsyncSession = Depends(get_db)):
-    return await repository.list_bills(db, member.household_id)
-
-
-@router.post("/bills", response_model=RecurringBillOut, status_code=201)
-async def create_bill(body: RecurringBillIn, member: Member = Depends(adult), db: AsyncSession = Depends(get_db)):
-    return await service.create_bill(db, member, body)
-
-# TODO: PUT /allocations (spreadsheet-style grid edit), PATCH/DELETE transactions.
+@router.delete("/transactions/{tx_id}", status_code=204)
+async def delete_transaction(tx_id: uuid.UUID, caller: Caller = Depends(anyone), db: AsyncSession = Depends(get_db)):
+    await service.delete_transaction(db, caller, tx_id)

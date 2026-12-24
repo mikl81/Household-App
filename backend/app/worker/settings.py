@@ -1,12 +1,9 @@
 """ARQ worker. Run with: arq app.worker.settings.WorkerSettings
 
-| Job                          | Schedule                              |
-|------------------------------|---------------------------------------|
-| Outbox dispatch              | Every few seconds (loop below)        |
-| Chore rotation               | Weekly, Sunday evening household time |
-| Reminders (events, delivery) | Every 5 minutes                       |
-| Recurring transaction posting| Daily                                 |
-| Budget month rollover        | Nightly                               |
+| Job                     | When                                   |
+|-------------------------|----------------------------------------|
+| Outbox dispatch         | Every few seconds (loop below)         |
+| Read a statement picture| Queued by each upload                  |
 """
 import asyncio
 

@@ -1,41 +1,20 @@
 """Budget reactions to other modules' events."""
 import uuid
-from datetime import date
 
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core.events import EventEnvelope, EventTypes, idempotent, on
 
 from . import service
-from .importers import ImportedRow
-from .models import TransactionSource
+from .schemas import TransactionIn
 
 
-@on(EventTypes.STATEMENT_PARSED)
+@on(EventTypes.STATEMENT_REVIEWED)
 @idempotent
 async def add_transactions_from_statement(event: EventEnvelope, db: AsyncSession) -> None:
-    """A bank statement picture was read: add its rows as transactions (deduped)."""
+    """The rows someone kept from a statement picture become transactions."""
     p = event.payload
-    rows = [
-        ImportedRow(
-            posted_on=date.fromisoformat(r["posted_on"]),
-            amount_cents=int(r["amount_cents"]),
-            description=r["description"],
-        )
-        for r in p["rows"]
-    ]
-    await service.import_rows(
-        db,
-        event.household_id,
-        uuid.UUID(p["account_id"]),
-        rows,
-        TransactionSource.statement_image,
-        event.actor_user_id,
+    rows = [TransactionIn.model_validate(r) for r in p["rows"]]
+    await service.add_transactions(
+        db, event.household_id, rows, event.actor_member_id, upload_id=uuid.UUID(p["upload_id"])
     )
-
-
-@on(EventTypes.CHORE_COMPLETED)
-@idempotent
-async def credit_allowance(event: EventEnvelope, db: AsyncSession) -> None:
-    # TODO: if the household configured an allowance for this chore, post a credit.
-    return None

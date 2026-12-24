@@ -1,95 +1,79 @@
+import datetime as dt
 import uuid
-from datetime import date
+from typing import Annotated
 
-from pydantic import BaseModel, ConfigDict, Field
-
-from .models import AccountKind, TransactionSource
+from pydantic import AfterValidator, BaseModel, ConfigDict, Field, model_validator
 
 
-class _ORM(BaseModel):
-    model_config = ConfigDict(from_attributes=True)
+def _first_of_month(v: dt.date | None) -> dt.date | None:
+    return v.replace(day=1) if v else v
 
 
-class AccountIn(BaseModel):
-    name: str = Field(min_length=1, max_length=120)
-    kind: AccountKind = AccountKind.checking
-    opening_balance_cents: int = 0
-
-
-class AccountOut(_ORM, AccountIn):
-    id: uuid.UUID
+Month = Annotated[dt.date | None, AfterValidator(_first_of_month)]
 
 
 class CategoryIn(BaseModel):
     name: str = Field(min_length=1, max_length=80)
-    color: str | None = None
-    is_income: bool = False
-    rollover: bool = False
+    # The new category's monthly amount, from this month on (empty = from the start).
+    amount_cents: int = Field(default=0, ge=0)
+    from_month: Month = None
 
 
-class CategoryOut(_ORM, CategoryIn):
+class CategoryPatch(BaseModel):
+    name: str | None = Field(default=None, min_length=1, max_length=80)
+    sort_order: int | None = None
+
+
+class CategoryOut(BaseModel):
+    model_config = ConfigDict(from_attributes=True)
     id: uuid.UUID
+    name: str
+    sort_order: int
 
 
-class TransactionIn(BaseModel):
-    account_id: uuid.UUID
-    category_id: uuid.UUID | None = None
-    posted_on: date
-    amount_cents: int = Field(description="Positive for income, negative for spending")
-    description: str = Field(max_length=255)
-
-
-class TransactionOut(_ORM, TransactionIn):
-    id: uuid.UUID
-    source: TransactionSource
-
-
-class AllocationIn(BaseModel):
-    category_id: uuid.UUID
-    month: date
+class AmountIn(BaseModel):
+    from_month: Month = Field(description="Any day in the month; empty = from the start")
     amount_cents: int = Field(ge=0)
 
 
-class AllocationOut(_ORM, AllocationIn):
-    id: uuid.UUID
-    carried_over_cents: int
+class AmountOut(BaseModel):
+    model_config = ConfigDict(from_attributes=True)
+    category_id: uuid.UUID
+    from_month: dt.date | None
+    amount_cents: int
 
 
-class RecurringBillIn(BaseModel):
-    name: str
-    amount_cents: int = Field(gt=0)
-    account_id: uuid.UUID
+class TransactionIn(BaseModel):
+    date: dt.date
+    description: str = Field(min_length=1, max_length=255)
     category_id: uuid.UUID | None = None
-    dtstart: date
-    rrule: str = Field(examples=["FREQ=MONTHLY;BYMONTHDAY=1"])
-    remind_days_before: int = 3
-    autopost: bool = False
+    is_income: bool = False
+    amount_cents: int
+
+    @model_validator(mode="after")
+    def income_or_category(self):
+        if self.is_income:
+            self.category_id = None
+            self.amount_cents = abs(self.amount_cents)  # income is always positive, as in the app
+        elif self.category_id is None:
+            raise ValueError("Pick a category, or mark it as income")
+        return self
 
 
-class RecurringBillOut(_ORM, RecurringBillIn):
+class TransactionPatch(BaseModel):
+    date: dt.date | None = None
+    description: str | None = Field(default=None, min_length=1, max_length=255)
+    category_id: uuid.UUID | None = None
+    is_income: bool | None = None
+    amount_cents: int | None = None
+
+
+class TransactionOut(BaseModel):
+    model_config = ConfigDict(from_attributes=True)
     id: uuid.UUID
-
-
-class CategorySpend(BaseModel):
-    """One slice of the pie chart."""
-
+    date: dt.date
+    description: str
     category_id: uuid.UUID | None
-    name: str
-    spent_cents: int
-    budgeted_cents: int
-
-
-class DailyTotal(BaseModel):
-    """One heat-map cell / one calendar day's income and expense."""
-
-    day: date
-    income_cents: int
-    expense_cents: int
-
-
-class MonthSummary(BaseModel):
-    month: date
-    income_cents: int
-    expense_cents: int
-    by_category: list[CategorySpend]
-    by_day: list[DailyTotal]
+    is_income: bool
+    amount_cents: int
+    upload_id: uuid.UUID | None

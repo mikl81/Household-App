@@ -6,7 +6,6 @@ from fastapi import FastAPI
 from app.core.config import get_settings
 from app.core.router import auth_router, household_router, households_router
 from app.modules import load
-from app.modules.calendar.router import feed_router
 
 
 @asynccontextmanager
@@ -31,7 +30,7 @@ async def lifespan(app: FastAPI):
 def create_app() -> FastAPI:
     app = FastAPI(title="Household App", version="0.1.0", lifespan=lifespan)
     load("subscribers")  # in-process subscribers register on import
-    for router in (auth_router, households_router, household_router, feed_router):
+    for router in (auth_router, households_router, household_router):
         app.include_router(router)
     for module in load("router"):
         app.include_router(module.router)

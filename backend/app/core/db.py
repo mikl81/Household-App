@@ -12,6 +12,7 @@ from datetime import datetime, timezone
 from sqlalchemy import JSON, DateTime, ForeignKey, MetaData, Uuid, text
 from sqlalchemy.dialects.postgresql import JSONB
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker, create_async_engine
+from sqlalchemy.pool import NullPool
 from sqlalchemy.orm import DeclarativeBase, Mapped, declared_attr, mapped_column
 
 from app.core.config import get_settings
@@ -55,7 +56,9 @@ class HouseholdScoped:
         )
 
 
-engine = create_async_engine(get_settings().database_url, pool_pre_ping=True)
+# Tests run each case in its own event loop, so they can't share pooled connections.
+_pool = {"poolclass": NullPool} if get_settings().env == "test" else {"pool_pre_ping": True}
+engine = create_async_engine(get_settings().database_url, **_pool)
 SessionLocal = async_sessionmaker(engine, expire_on_commit=False)
 
 

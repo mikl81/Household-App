@@ -1,84 +1,66 @@
-import enum
+"""Budget tables: categories, their monthly amounts, and transactions."""
+import datetime as dt
 import uuid
-from datetime import date
 
-from sqlalchemy import BigInteger, Boolean, Date, Enum, ForeignKey, String, UniqueConstraint, Uuid
+from sqlalchemy import BigInteger, Boolean, CheckConstraint, Date, ForeignKey, Index, Integer, String, Uuid, func
 from sqlalchemy.orm import Mapped, mapped_column
 
 from app.core.db import Base, HouseholdScoped, IdMixin, TimestampMixin
 
-
-class AccountKind(str, enum.Enum):
-    checking = "checking"
-    savings = "savings"
-    credit = "credit"
-    cash = "cash"
-
-
-class TransactionSource(str, enum.Enum):
-    manual = "manual"
-    csv = "csv"
-    statement_image = "statement_image"  # from the uploads module
-    recurring = "recurring"
-    allowance = "allowance"
-
-
-class Account(IdMixin, HouseholdScoped, TimestampMixin, Base):
-    __tablename__ = "accounts"
-    name: Mapped[str] = mapped_column(String(120))
-    kind: Mapped[AccountKind] = mapped_column(Enum(AccountKind, name="account_kind"))
-    opening_balance_cents: Mapped[int] = mapped_column(BigInteger, default=0)
+INCOME = "Income"  # a fixed choice in the app, not a category row
 
 
 class Category(IdMixin, HouseholdScoped, Base):
+    """A budget category. Its colour in the app comes from its place in the list (sort_order)."""
+
     __tablename__ = "categories"
-    __table_args__ = (UniqueConstraint("household_id", "name"),)
     name: Mapped[str] = mapped_column(String(80))
-    color: Mapped[str | None] = mapped_column(String(9), nullable=True)
-    is_income: Mapped[bool] = mapped_column(Boolean, default=False)
-    rollover: Mapped[bool] = mapped_column(Boolean, default=False)  # carry unspent forward
+    sort_order: Mapped[int] = mapped_column(Integer, default=0)
+
+
+Index("uq_categories_household_id_name", Category.household_id, func.lower(Category.name), unique=True)
+
+
+class BudgetAmount(Base):
+    """A category's monthly amount from from_month on, until a later row sets a new one.
+
+    from_month is the first of a month; empty means "from the start".
+    """
+
+    __tablename__ = "budget_amounts"
+    __table_args__ = (
+        Index(
+            "uq_budget_amounts_category_id_from_month", "category_id", "from_month",
+            unique=True, postgresql_nulls_not_distinct=True,
+        ),
+        CheckConstraint("amount_cents >= 0", name="not_negative"),
+    )
+    id: Mapped[uuid.UUID] = mapped_column(Uuid, primary_key=True, default=uuid.uuid4)
+    category_id: Mapped[uuid.UUID] = mapped_column(Uuid, ForeignKey("categories.id", ondelete="CASCADE"))
+    from_month: Mapped[dt.date | None] = mapped_column(Date, nullable=True)
+    amount_cents: Mapped[int] = mapped_column(BigInteger)
 
 
 class Transaction(IdMixin, HouseholdScoped, TimestampMixin, Base):
-    """Positive amount = money in, negative = money out."""
+    """Money in (positive) or out (negative) on a day.
+
+    Income has no category and is always positive. In a budget category a positive amount is a refund.
+    """
 
     __tablename__ = "transactions"
-    account_id: Mapped[uuid.UUID] = mapped_column(Uuid, ForeignKey("accounts.id", ondelete="CASCADE"))
-    category_id: Mapped[uuid.UUID | None] = mapped_column(
-        Uuid, ForeignKey("categories.id", ondelete="SET NULL"), nullable=True
+    __table_args__ = (
+        CheckConstraint("is_income = (category_id IS NULL)", name="income_or_category"),
+        CheckConstraint("NOT is_income OR amount_cents > 0", name="income_positive"),
+        Index("ix_transactions_household_id_date", "household_id", "date"),
     )
-    posted_on: Mapped[date] = mapped_column(Date, index=True)
-    amount_cents: Mapped[int] = mapped_column(BigInteger)
+    date: Mapped[dt.date] = mapped_column(Date)
     description: Mapped[str] = mapped_column(String(255))
-    source: Mapped[TransactionSource] = mapped_column(
-        Enum(TransactionSource, name="transaction_source"), default=TransactionSource.manual
-    )
-    # Dedupe key for imports (hash of date+amount+description, or bank's own ID).
-    external_id: Mapped[str | None] = mapped_column(String(128), nullable=True, index=True)
-
-
-class BudgetAllocation(IdMixin, HouseholdScoped, Base):
-    """One row per category per month: the spreadsheet-style budget grid."""
-
-    __tablename__ = "budget_allocations"
-    __table_args__ = (UniqueConstraint("household_id", "category_id", "month"),)
-    category_id: Mapped[uuid.UUID] = mapped_column(Uuid, ForeignKey("categories.id", ondelete="CASCADE"))
-    month: Mapped[date] = mapped_column(Date)  # first day of the month
-    amount_cents: Mapped[int] = mapped_column(BigInteger, default=0)
-    carried_over_cents: Mapped[int] = mapped_column(BigInteger, default=0)
-
-
-class RecurringBill(IdMixin, HouseholdScoped, TimestampMixin, Base):
-    """Recurrence uses an RFC 5545 RRULE, expanded with the same engine as the calendar."""
-
-    __tablename__ = "recurring_bills"
-    name: Mapped[str] = mapped_column(String(120))
-    amount_cents: Mapped[int] = mapped_column(BigInteger)
-    account_id: Mapped[uuid.UUID] = mapped_column(Uuid, ForeignKey("accounts.id", ondelete="CASCADE"))
     category_id: Mapped[uuid.UUID | None] = mapped_column(
-        Uuid, ForeignKey("categories.id", ondelete="SET NULL"), nullable=True
+        Uuid, ForeignKey("categories.id", ondelete="RESTRICT"), nullable=True, index=True
     )
-    dtstart: Mapped[date] = mapped_column(Date)
-    rrule: Mapped[str] = mapped_column(String(255))  # e.g. "FREQ=MONTHLY;BYMONTHDAY=1"
-    remind_days_before: Mapped[int] = mapped_column(default=3)
-    autopost: Mapped[bool] = mapped_column(Boolean, default=False)
+    is_income: Mapped[bool] = mapped_column(Boolean, default=False)
+    amount_cents: Mapped[int] = mapped_column(BigInteger)
+    # Set when the row came from a statement picture (the uploads module's table).
+    upload_id: Mapped[uuid.UUID | None] = mapped_column(
+        Uuid, ForeignKey("uploads.id", ondelete="SET NULL"), nullable=True, index=True
+    )
