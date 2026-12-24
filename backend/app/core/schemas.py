@@ -2,7 +2,10 @@
 import uuid
 from typing import Annotated
 
-from pydantic import BaseModel, ConfigDict, Field
+from pydantic import AfterValidator, BaseModel, ConfigDict, EmailStr, Field
+
+# Checked for shape and kept in lower case, so one address can't make two accounts.
+Email = Annotated[EmailStr, Field(max_length=254), AfterValidator(str.lower)]
 
 
 class ORMModel(BaseModel):
@@ -18,6 +21,7 @@ class HouseholdOut(ORMModel):
 class MemberOut(ORMModel):
     id: uuid.UUID
     name: str
+    email: str | None
     sort_order: int
     has_password: bool
 
@@ -28,16 +32,16 @@ class HouseholdCreateIn(BaseModel):
     name: str = Field(min_length=1, max_length=120)
     timezone: str = "America/Los_Angeles"
     member_name: str = Field(min_length=1, max_length=120)
+    email: Email
     password: str = Field(min_length=8)
     # Budget categories to begin with, in order. The budget module adds them.
     starter_categories: list[Annotated[str, Field(min_length=1, max_length=80)]] = Field(default=[], max_length=30)
 
 
 class SignInIn(BaseModel):
-    name: str = Field(min_length=1, max_length=120)
+    # Someone whose account has no email yet types their name here instead.
+    email: str = Field(min_length=1, max_length=254)
     password: str
-    # Only needed if two households on this server have someone with the same name and password.
-    household_id: uuid.UUID | None = None
 
 
 class SessionOut(BaseModel):
@@ -47,11 +51,15 @@ class SessionOut(BaseModel):
 
 
 class MemberIn(BaseModel):
+    """A password needs an email to sign in with; without either, they are only a name in the household."""
+
     name: str = Field(min_length=1, max_length=120)
+    email: Email | None = None
     password: str | None = Field(default=None, min_length=8)
 
 
 class MemberPatch(BaseModel):
     name: str | None = Field(default=None, min_length=1, max_length=120)
+    email: Email | None = None
     password: str | None = Field(default=None, min_length=8)
     sort_order: int | None = None

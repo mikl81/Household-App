@@ -4,9 +4,11 @@ import { api, ApiError, setCsrfToken } from '../lib/api';
 
 /** The shortest password the backend takes. */
 export const MIN_PASSWORD = 8;
+/** Catches typos; the backend does the full check. */
+export const isEmail = (s: string) => /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(s.trim());
 
 interface SignedIn {
-  member: { id: string; name: string };
+  member: { id: string; name: string; email: string | null };
   household: { id: string; name: string };
 }
 type Remote = SignedIn & { csrf_token: string };
@@ -27,7 +29,7 @@ function useSessionState() {
   const enter = useCallback((r: Remote) => {
     setCsrfToken(r.csrf_token);
     // The same person again changes nothing, so a refresh doesn't redraw everything.
-    setWho((w) => (w && w.member.id === r.member.id && w.member.name === r.member.name && w.household.id === r.household.id ? w : { member: r.member, household: r.household }));
+    setWho((w) => (w && w.member.id === r.member.id && w.member.name === r.member.name && w.member.email === r.member.email && w.household.id === r.household.id ? w : { member: r.member, household: r.household }));
     setNotice('');
     setStatus('in');
   }, []);
@@ -55,19 +57,28 @@ function useSessionState() {
   }, [renew]);
   useEffect(() => void check(), [check]);
 
-  const signIn = useCallback(async (name: string, password: string) => enter(await api<Remote>('POST', 'auth/sign-in', { name, password })), [enter]);
+  const signIn = useCallback(async (email: string, password: string) => enter(await api<Remote>('POST', 'auth/sign-in', { email, password })), [enter]);
   const createHousehold = useCallback(
-    async (name: string, memberName: string, password: string) =>
+    async (name: string, memberName: string, email: string, password: string) =>
       enter(
         await api<Remote>('POST', 'households', {
           name,
           member_name: memberName,
+          email,
           password,
           timezone: Intl.DateTimeFormat().resolvedOptions().timeZone,
           starter_categories: DEFAULT_CATEGORIES,
         }),
       ),
     [enter],
+  );
+  /** Gives the signed-in person's account the email it was made without. */
+  const addEmail = useCallback(
+    async (email: string) => {
+      await api('PATCH', `h/${who?.household.id}/members/${who?.member.id}`, { email });
+      await renew();
+    },
+    [who, renew],
   );
   /** Throws when the server can't be told, because the device would still be signed in. */
   const signOut = useCallback(async () => {
@@ -80,8 +91,8 @@ function useSessionState() {
   }, [leave]);
 
   return useMemo(
-    () => ({ status, user: who?.member.name ?? '', memberId: who?.member.id ?? '', household: who?.household ?? null, notice, check, renew, expire, signIn, createHousehold, signOut }),
-    [status, who, notice, check, renew, expire, signIn, createHousehold, signOut],
+    () => ({ status, user: who?.member.name ?? '', memberId: who?.member.id ?? '', email: who?.member.email ?? null, household: who?.household ?? null, notice, check, renew, expire, signIn, createHousehold, addEmail, signOut }),
+    [status, who, notice, check, renew, expire, signIn, createHousehold, addEmail, signOut],
   );
 }
 

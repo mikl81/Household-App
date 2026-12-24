@@ -8,6 +8,7 @@ import { ChoresPage } from './features/chores/ChoresPage';
 import { HomePage } from './features/home/HomePage';
 import { InstallHint } from './features/install/InstallHint';
 import { EventsPage } from './features/events/EventsPage';
+import { AddEmailPage } from './features/signin/AddEmailPage';
 import { SignInPage } from './features/signin/SignInPage';
 import { HouseholdProvider, useHousehold } from './state/household';
 import { SessionProvider, useSession } from './state/session';
@@ -54,7 +55,7 @@ function Waiting({ failed, retry }: { failed: boolean; retry: () => unknown }) {
 
 /** The app for whoever is signed in, or the sign-in screen. Signing out closes pop-ups and goes back to today. */
 function Gate() {
-  const { status, household, memberId, check } = useSession();
+  const { status, household, memberId, email, check } = useSession();
   if (status === 'out') return <SignInPage />;
   if (status !== 'in') {
     return (
@@ -64,6 +65,7 @@ function Gate() {
       </main>
     );
   }
+  if (!email) return <AddEmailPage />;
   return (
     <UiProvider key={`${household?.id} ${memberId}`}>
       <HouseholdProvider>

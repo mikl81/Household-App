@@ -51,7 +51,7 @@ Then follow [HOSTING.md](HOSTING.md) to add HTTPS with Tailscale and install the
 
 ## Status
 
-- **Front end:** connected to the backend. People sign in with a name and password, and everything they change is saved.
+- **Front end:** connected to the backend. People sign in with an email and password, and everything they change is saved.
 - **Backend:** models, routes, migrations and tests for every screen. Still to do: real statement reading and row-level security.
 - **Hosting:** Docker Compose + Tailscale setup is ready (see [HOSTING.md](HOSTING.md)).
 - **Next step:** choose and add a statement reader (`backend/app/modules/uploads/readers.py`).

@@ -7,6 +7,8 @@ import { INCOME, type BudgetPlan, type ChorePicture, type Item, type ItemType, t
 export interface RemoteMember {
   id: string;
   name: string;
+  /** What they sign in with. Null if they don't, or if the account is from before emails. */
+  email: string | null;
   /** Without a password they are in the household but can't sign in. */
   has_password: boolean;
 }
