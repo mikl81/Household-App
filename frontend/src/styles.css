@@ -636,6 +636,8 @@ nav a,button{touch-action:manipulation}
 .found label{flex:1 1 160px}
 .found select{flex:none;max-width:170px;min-height:44px;padding:0 8px;font-size:16px;border:1px solid var(--line);border-radius:10px;background:var(--bg);color:var(--ink)}
 .members .addmember{flex:1 0 100%;flex-wrap:wrap;padding-bottom:6px}
+.members .addmember input{flex:1 1 200px}
+.members small{overflow-wrap:anywhere}
 .members .addmember .err{flex:1 0 100%;margin:0}
 .addmember input,.addcat input{flex:1;font-size:16px;min-height:44px;padding:8px 10px;border:1px solid var(--line);border-radius:10px;background:var(--bg);color:var(--ink)}
 /* budget: add a category under the sheet */

@@ -2,7 +2,7 @@ import { useState, type FormEvent } from 'react';
 import { applyTheme, getTheme, type Theme } from '../../lib/theme';
 import { isFor } from '../../data/selectors';
 import { hasName, useHousehold } from '../../state/household';
-import { MIN_PASSWORD, useSession } from '../../state/session';
+import { isEmail, MIN_PASSWORD, useSession } from '../../state/session';
 import { Avatar } from '../../components/People';
 import { addDays, parseDay } from '../../lib/dates';
 import { useUi } from '../../state/ui';
@@ -86,9 +86,9 @@ export function SettingsDialog({ at }: { at?: 'google' }) {
   );
 }
 
-/** Who lives here. Names fill the Who list on new items and the per-person chore views; a password lets someone sign in. */
+/** Who lives here. Names fill the Who list on new items and the per-person chore views; an email and password let someone sign in. */
 function Members() {
-  const { members, canSignIn, items, addMember, removeMember } = useHousehold();
+  const { members, canSignIn, emails, items, addMember, removeMember } = useHousehold();
   const { user } = useSession();
   const { today, toast } = useUi();
   const weekStart = addDays(today, -parseDay(today).getDay());
@@ -128,11 +128,11 @@ function Members() {
                   {m}
                   <small>
                     {open ? `${open} chore${open > 1 ? 's' : ''} this week` : 'No chores this week'}
-                    {!canSignIn.includes(m) && " · Can't sign in yet"}
+                    {canSignIn.includes(m) ? ` · ${emails[m] ?? 'No email yet'}` : " · Can't sign in yet"}
                   </small>
                 </span>
                 <button className="ghost" aria-expanded={editing === m} onClick={() => setEditing(editing === m ? null : m)}>
-                  {canSignIn.includes(m) ? 'Change password' : 'Set password'}
+                  {canSignIn.includes(m) ? 'Change sign-in' : 'Set up sign-in'}
                   <span className="sr-only"> for {m}</span>
                 </button>
                 {m !== user && <button
@@ -145,7 +145,7 @@ function Members() {
                 >
                   Remove
                 </button>}
-                {editing === m && <PasswordForm name={m} onClose={() => setEditing(null)} />}
+                {editing === m && <SignInForm name={m} onClose={() => setEditing(null)} />}
               </li>
             );
           })}
@@ -173,40 +173,65 @@ function Members() {
   );
 }
 
-/** Sets the password one person signs in with. */
-function PasswordForm({ name, onClose }: { name: string; onClose: () => void }) {
-  const { setPassword } = useHousehold();
+/** Sets the email and password one person signs in with. */
+function SignInForm({ name, onClose }: { name: string; onClose: () => void }) {
+  const { canSignIn, emails, setSignIn } = useHousehold();
   const { toast } = useUi();
-  const [value, setValue] = useState('');
-  const [error, setError] = useState('');
+  const has = canSignIn.includes(name);
+  const [email, setEmail] = useState(emails[name] ?? '');
+  const [password, setPassword] = useState('');
+  const [error, setError] = useState<{ on?: 'email' | 'password'; text: string }>({ text: '' });
+  const [busy, setBusy] = useState(false);
 
   const submit = async (e: FormEvent) => {
     e.preventDefault();
-    if (value.length < MIN_PASSWORD) return setError(`Use at least ${MIN_PASSWORD} characters.`);
-    if (!(await setPassword(name, value))) return setError("It wasn't saved. Try again.");
+    if (busy) return;
+    if (!isEmail(email)) return setError({ on: 'email', text: 'Type a full email, like sam@example.com.' });
+    if ((password || !has) && password.length < MIN_PASSWORD) return setError({ on: 'password', text: `Use at least ${MIN_PASSWORD} characters for the password.` });
+    setBusy(true);
+    const saved = await setSignIn(name, email.trim(), password || undefined);
+    setBusy(false);
+    if (!saved) return setError({ text: "It wasn't saved. Check the email and try again." });
     onClose();
-    toast({ type: 'chore', label: 'Household', title: 'Password saved', body: `${name} can sign in with their name and this password.` });
+    toast({ type: 'chore', label: 'Household', title: 'Sign-in saved', body: `${name} signs in with ${email.trim()}.` });
   };
 
   return (
     <form className="addmember" onSubmit={submit} noValidate>
-      <label className="sr-only" htmlFor="member-password">New password for {name}</label>
+      <label className="sr-only" htmlFor="member-email">Email for {name}</label>
+      <input
+        id="member-email"
+        value={email}
+        onChange={(e) => {
+          setEmail(e.target.value);
+          setError({ text: '' });
+        }}
+        placeholder="Email"
+        inputMode="email"
+        autoCapitalize="none"
+        spellCheck={false}
+        maxLength={254}
+        autoComplete="off"
+        autoFocus
+        aria-invalid={error.on === 'email'}
+        aria-describedby="member-signin-err"
+      />
+      <label className="sr-only" htmlFor="member-password">{has ? `New password for ${name}, or leave empty to keep the current one` : `Password for ${name}`}</label>
       <input
         id="member-password"
         type="password"
-        value={value}
+        value={password}
         onChange={(e) => {
-          setValue(e.target.value);
-          setError('');
+          setPassword(e.target.value);
+          setError({ text: '' });
         }}
-        placeholder="New password"
+        placeholder={has ? 'New password (optional)' : 'Password'}
         autoComplete="new-password"
-        autoFocus
-        aria-invalid={!!error}
-        aria-describedby="member-password-err"
+        aria-invalid={error.on === 'password'}
+        aria-describedby="member-signin-err"
       />
-      <button type="submit">Save</button>
-      <p className="err" id="member-password-err" role="alert">{error}</p>
+      <button type="submit" disabled={busy}>Save</button>
+      <p className="err" id="member-signin-err" role="alert">{error.text}</p>
     </form>
   );
 }

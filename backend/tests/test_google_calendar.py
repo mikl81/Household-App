@@ -222,8 +222,8 @@ async def test_callback_only_for_who_asked(owner, fake, new_household):
 
 
 async def test_two_members_sharing_one_calendar(owner, fake, sign_in, new_household):
-    await owner.post("h/members", json={"name": "Jordan", "password": "correct horse 2"})
-    jordan = await sign_in("Jordan", "correct horse 2")
+    await owner.post("h/members", json={"name": "Jordan", "email": "jordan@example.com", "password": "correct horse 2"})
+    jordan = await sign_in("jordan@example.com", "correct horse 2")
     fake.events["family@group"] = [timed("Dinner", f"{YEAR}-07-04T18:00:00Z", f"{YEAR}-07-04T19:00:00Z")]
     await agree(owner)
     await show(owner, "Family")

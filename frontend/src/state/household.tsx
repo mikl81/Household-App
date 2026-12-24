@@ -290,11 +290,12 @@ function useHouseholdStore() {
         if (!id) return save(gone);
         return save(() => remove(`members/${id}`), (d) => ({ ...d, members: without(d.members, id) }));
       },
-      setPassword: (name: string, password: string) => {
+      /** Sets what one person signs in with. Leave the password out to keep the one they have. */
+      setSignIn: (name: string, email: string, password?: string) => {
         const id = memberId(name);
         if (!id) return save(gone);
         return save(async () => {
-          const row = await api<RemoteMember>('PATCH', `${base}/members/${id}`, { password });
+          const row = await api<RemoteMember>('PATCH', `${base}/members/${id}`, { email, password });
           return (d) => ({ ...d, members: edit(d.members, id, row) });
         });
       },
@@ -311,6 +312,8 @@ function useHouseholdStore() {
       members: data.members.map((m) => m.name),
       /** The members who have a password, so can sign in. */
       canSignIn: data.members.filter((m) => m.has_password).map((m) => m.name),
+      /** What each member signs in with, by name. */
+      emails: Object.fromEntries(data.members.map((m) => [m.name, m.email])),
     }),
     [data],
   );

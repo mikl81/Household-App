@@ -175,6 +175,6 @@ Copy backups somewhere other than the PC.
   port 8080, but then anyone can reach the sign-in page, so add Cloudflare Access
   in front of it.
 - **First time:** open the app and choose *New here? Set up a household*. Then add the
-  other people in Settings, and set a password for each one who should sign in.
+  other people in Settings, and set an email and password for each one who should sign in.
 - **Current limitation:** reading statement pictures isn't set up yet, so *Upload
   statement* says so and saves nothing. Add transactions by hand for now.

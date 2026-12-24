@@ -1,10 +1,9 @@
 """Google Calendar: connected accounts, their calendars and a copy of the shown events
 
-New tables only. 0003 is the email sign-in change on its own branch; once that is on main,
-down_revision here becomes '0003'.
+New tables only.
 
 Revision ID: 0004
-Revises: 0002
+Revises: 0003
 Create Date: 2026-12-24 23:09:03.832637
 """
 from alembic import op
@@ -12,7 +11,7 @@ import sqlalchemy as sa
 
 
 revision = '0004'
-down_revision = '0002'
+down_revision = '0003'
 branch_labels = None
 depends_on = None
 
