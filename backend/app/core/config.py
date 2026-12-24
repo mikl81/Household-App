@@ -16,13 +16,9 @@ class Settings(BaseSettings):
     session_cookie_name: str = "hh_session"
     session_ttl_days: int = 30
     csrf_header_name: str = "X-CSRF-Token"
-    google_client_id: str = ""
-    google_client_secret: str = ""
-    invite_ttl_days: int = 7
 
     # Households
     default_timezone: str = "America/Los_Angeles"
-    default_currency: str = "USD"
 
     # Uploads (bank statement pictures)
     upload_dir: str = "./var/uploads"

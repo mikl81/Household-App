@@ -1,7 +1,7 @@
 # Runs the whole Household App on one computer: see HOSTING.md.
 #   web     React app + /api proxy (the only service with a port)
 #   api     FastAPI backend
-#   worker  background jobs (reminders, statement parsing, notifications)
+#   worker  background jobs (statement reading, event delivery)
 #   migrate updates the database tables, then exits
 #   db      PostgreSQL
 #   redis   job queue

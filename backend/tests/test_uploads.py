@@ -1,36 +1,52 @@
 import uuid
+from pathlib import Path
 
 from app.core.db import SessionLocal
 from app.modules.uploads import service
-from app.modules.uploads.models import StatementUpload
+from app.modules.uploads.models import Upload
 from app.modules.uploads.readers import FakeReader
-from app.modules.uploads.schemas import ParsedRow
+from app.modules.uploads.schemas import FoundRow
+
+
+async def _read(upload_id, reader):
+    """What the worker's parse_statement job does, with a fake reader."""
+    async with SessionLocal() as db:
+        upload = await db.get(Upload, uuid.UUID(upload_id))
+        path = Path(upload.storage_path)
+        assert path.exists()
+        await service.parse(db, upload, reader)
+        await db.commit()
+    return path
 
 
 async def test_statement_picture_to_transactions(owner, drain):
-    acct = (await owner.post(f"/api/h/{owner.hid}/budget/accounts", json={"name": "Checking"})).json()
-    base = f"/api/h/{owner.hid}/uploads/statements"
-    r = await owner.post(base, data={"account_id": acct["id"]}, files={"file": ("s.png", b"\x89PNG", "image/png")})
-    assert r.status_code == 202 and r.json()["status"] == "pending"
+    gas = (await owner.post("h/budget/categories", json={"name": "Transport"})).json()["id"]
+    r = await owner.post("h/uploads", files={"file": ("s.png", b"\x89PNG", "image/png")})
+    assert r.status_code == 202 and r.json()["status"] == "reading"
     upload_id = r.json()["id"]
 
-    # What the worker's parse_statement job does, with a fake reader.
-    rows = [ParsedRow(posted_on="2026-12-05", amount_cents=-4599, description="Gas")]
-    async with SessionLocal() as db:
-        upload = await db.get(StatementUpload, uuid.UUID(upload_id))
-        await service.parse(db, upload, FakeReader(rows))
-        await db.commit()
-    assert (await owner.get(f"{base}/{upload_id}")).json()["status"] == "parsed"
+    rows = [FoundRow(date="2026-12-05", amount_cents=-4599, description="Chevron", category="Transport")]
+    path = await _read(upload_id, FakeReader(rows))
+    up = (await owner.get(f"h/uploads/{upload_id}")).json()
+    assert up["status"] == "ready" and up["found"][0]["description"] == "Chevron"
+    # The picture is gone as soon as it has been read.
+    assert not path.exists() and up["picture_deleted_at"]
 
-    r = await owner.post(f"{base}/{upload_id}/confirm", json={"rows": [rows[0].model_dump(mode="json")]})
-    assert r.json()["status"] == "confirmed"
+    kept = [{"date": "2026-12-05", "description": "Chevron", "category_id": gas, "amount_cents": -4599}]
+    r = await owner.post(f"h/uploads/{upload_id}/add", json={"rows": kept})
+    assert r.json()["status"] == "added" and r.json()["found"] == []
     await drain()
-    txs = (await owner.get(f"/api/h/{owner.hid}/budget/transactions", params={"month": "2026-12-01"})).json()
-    assert [(t["amount_cents"], t["source"]) for t in txs] == [(-4599, "statement_image")]
+    txs = (await owner.get("h/budget/transactions", params={"start": "2026-12-01", "end": "2026-12-31"})).json()
+    assert [(t["amount_cents"], t["upload_id"]) for t in txs] == [(-4599, upload_id)]
+
+
+async def test_picture_deleted_when_reading_fails(owner):
+    r = await owner.post("h/uploads", files={"file": ("s.jpg", b"\xff\xd8", "image/jpeg")})
+    path = await _read(r.json()["id"], FakeReader([], fail=True))
+    up = (await owner.get(f"h/uploads/{r.json()['id']}")).json()
+    assert up["status"] == "failed" and not path.exists()
 
 
 async def test_rejects_non_image(owner):
-    acct = (await owner.post(f"/api/h/{owner.hid}/budget/accounts", json={"name": "C"})).json()
-    r = await owner.post(f"/api/h/{owner.hid}/uploads/statements", data={"account_id": acct["id"]},
-                         files={"file": ("x.exe", b"MZ", "application/octet-stream")})
+    r = await owner.post("h/uploads", files={"file": ("x.exe", b"MZ", "application/octet-stream")})
     assert r.status_code == 415

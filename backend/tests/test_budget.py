@@ -1,53 +1,60 @@
-import pytest
-
-from app.modules.budget.importers import CsvImportSource, to_cents
-
-
-@pytest.mark.parametrize("raw,cents", [("12.34", 1234), ("$1,234.56", 123456), ("(12.00)", -1200), ("-0.10", -10)])
-def test_to_cents(raw, cents):
-    assert to_cents(raw) == cents
+async def _cat(api, name, cents=0, from_month=None):
+    r = await api.post("h/budget/categories", json={"name": name, "amount_cents": cents, "from_month": from_month})
+    assert r.status_code == 201, r.text
+    return r.json()["id"]
 
 
-def test_csv_source():
-    rows = CsvImportSource("date,description,amount\n2026-12-01,Coffee,-4.50\n").rows()
-    assert rows[0].amount_cents == -450 and rows[0].description == "Coffee"
+async def test_categories_in_order_and_unique(owner):
+    await _cat(owner, "Groceries")
+    await _cat(owner, "Dining")
+    assert (await owner.post("h/budget/categories", json={"name": "dining"})).status_code == 409
+    assert (await owner.post("h/budget/categories", json={"name": "Income"})).status_code == 422
+    assert [c["name"] for c in (await owner.get("h/budget/categories")).json()] == ["Groceries", "Dining"]
 
 
-async def _setup(owner):
-    base = f"/api/h/{owner.hid}/budget"
-    acct = (await owner.post(f"{base}/accounts", json={"name": "Checking"})).json()
-    cat = (await owner.post(f"{base}/categories", json={"name": "Groceries"})).json()
-    return base, acct, cat
+async def test_amounts_hold_from_their_month(owner):
+    dining = await _cat(owner, "Dining", 30000)
+    r = await owner.put(f"h/budget/categories/{dining}/amounts", json={"from_month": "2026-11-15", "amount_cents": 25000})
+    assert r.json()["from_month"] == "2026-11-01"
+    plan = (await owner.get("h/budget/amounts")).json()
+    assert [(a["from_month"], a["amount_cents"]) for a in plan] == [(None, 30000), ("2026-11-01", 25000)]
+    # Undo puts the old plan back.
+    await owner.put(f"h/budget/categories/{dining}/plan", json=[{"from_month": None, "amount_cents": 30000}])
+    assert len((await owner.get("h/budget/amounts")).json()) == 1
 
 
-async def test_month_summary_feeds_pie_and_heatmap(owner):
-    base, acct, cat = await _setup(owner)
-    for day, amount, cid in [("2026-12-01", 250000, None), ("2026-12-03", -8000, cat["id"]), ("2026-12-03", -2000, None)]:
-        r = await owner.post(f"{base}/transactions", json={
-            "account_id": acct["id"], "category_id": cid, "posted_on": day, "amount_cents": amount, "description": "x"})
-        assert r.status_code == 201, r.text
-    s = (await owner.get(f"{base}/summary", params={"month": "2026-12-15"})).json()
-    assert s["income_cents"] == 250000 and s["expense_cents"] == 10000
-    assert s["by_category"][0] == {"category_id": cat["id"], "name": "Groceries", "spent_cents": 8000, "budgeted_cents": 0}
-    assert {d["day"]: d["expense_cents"] for d in s["by_day"]}["2026-12-03"] == 10000
+async def test_transactions_income_and_spending(owner):
+    food = await _cat(owner, "Groceries")
+    r = await owner.post("h/budget/transactions", json=[
+        {"date": "2026-12-03", "description": "Whole Foods", "category_id": food, "amount_cents": -8734},
+        {"date": "2026-12-05", "description": "Paycheck", "is_income": True, "amount_cents": -250000},
+    ])
+    assert r.status_code == 201, r.text
+    assert [(t["category_id"], t["is_income"], t["amount_cents"]) for t in r.json()] == [
+        (food, False, -8734), (None, True, 250000),
+    ]
+    assert (await owner.post("h/budget/transactions", json=[
+        {"date": "2026-12-03", "description": "No category", "amount_cents": -1}
+    ])).status_code == 422
+
+    pay = r.json()[1]["id"]
+    t = (await owner.patch(f"h/budget/transactions/{pay}", json={"category_id": food})).json()
+    assert (t["is_income"], t["category_id"]) == (False, food)
+    txs = (await owner.get("h/budget/transactions", params={"start": "2026-12-01", "end": "2026-12-31"})).json()
+    assert len(txs) == 2
 
 
-async def test_csv_import_dedupes(owner):
-    base, acct, _ = await _setup(owner)
-    csv = b"date,description,amount\n2026-12-01,Coffee,-4.50\n2026-12-02,Pay,1000\n"
-    for expected in (2, 0):
-        r = await owner.post(f"{base}/transactions/import-csv", data={"account_id": acct["id"]},
-                             files={"file": ("t.csv", csv, "text/csv")})
-        assert r.json()["imported"] == expected
-
-
-async def test_bill_shows_on_calendar(owner, drain):
-    base, acct, _ = await _setup(owner)
-    r = await owner.post(f"{base}/bills", json={
-        "name": "Rent", "amount_cents": 180000, "account_id": acct["id"],
-        "dtstart": "2026-01-01", "rrule": "FREQ=MONTHLY;BYMONTHDAY=1"})
-    assert r.status_code == 201
-    await drain()
-    month = (await owner.get(f"/api/h/{owner.hid}/calendar/month", params={"month": "2026-12-01"})).json()
-    first = month["days"][0]["items"]
-    assert [(i["kind"], i["title"], i["read_only"], i["amount_cents"]) for i in first] == [("bill", "Rent due", True, 180000)]
+async def test_removing_a_category_moves_transactions_and_bills(owner):
+    fun, kids = await _cat(owner, "Fun", 5000), await _cat(owner, "Kids")
+    await owner.post("h/budget/transactions", json=[
+        {"date": "2026-12-03", "description": "Netflix", "category_id": fun, "amount_cents": -1549}
+    ])
+    await owner.post("h/calendar/items", json={
+        "type": "bill", "date": "2026-12-09", "title": "Netflix", "amount_cents": 1549, "category_id": fun,
+    })
+    assert (await owner.delete(f"h/budget/categories/{fun}", params={"move_to": kids})).status_code == 204
+    txs = (await owner.get("h/budget/transactions", params={"start": "2026-12-01", "end": "2026-12-31"})).json()
+    items = (await owner.get("h/calendar/items", params={"start": "2026-12-01", "end": "2026-12-31"})).json()
+    assert txs[0]["category_id"] == kids and items[0]["category_id"] == kids
+    assert [c["name"] for c in (await owner.get("h/budget/categories")).json()] == ["Kids"]
+    assert all(a["category_id"] == kids for a in (await owner.get("h/budget/amounts")).json())

@@ -64,13 +64,18 @@ def drain():
 class Api:
     """Signed-in client that sends the CSRF header automatically."""
 
-    def __init__(self, client: httpx.AsyncClient, csrf: str, user: dict):
-        self.client, self.csrf, self.user = client, csrf, user
+    def __init__(self, client: httpx.AsyncClient, session: dict):
+        self.client = client
+        self.csrf = session["csrf_token"]
+        self.member = session["member"]
+        self.hid = session["household"]["id"]
 
     async def request(self, method, url, **kw):
         headers = kw.pop("headers", {})
         if method not in ("GET", "HEAD"):
             headers["X-CSRF-Token"] = self.csrf
+        if url.startswith("h/"):
+            url = f"/api/h/{self.hid}/{url[2:]}"
         return await self.client.request(method, url, headers=headers, **kw)
 
     async def get(self, url, **kw):
@@ -79,23 +84,24 @@ class Api:
     async def post(self, url, **kw):
         return await self.request("POST", url, **kw)
 
+    async def put(self, url, **kw):
+        return await self.request("PUT", url, **kw)
+
+    async def patch(self, url, **kw):
+        return await self.request("PATCH", url, **kw)
+
     async def delete(self, url, **kw):
         return await self.request("DELETE", url, **kw)
 
 
 @pytest.fixture
-async def make_user():
+async def client():
     clients = []
 
-    async def make(email="alex@example.com", name="Alex") -> Api:
-        client = httpx.AsyncClient(transport=httpx.ASGITransport(app=app), base_url="http://test")
-        clients.append(client)
-        r = await client.post(
-            "/api/auth/register", json={"email": email, "display_name": name, "password": "correct horse 1"}
-        )
-        assert r.status_code == 201, r.text
-        body = r.json()
-        return Api(client, body["csrf_token"], body["user"])
+    def make() -> httpx.AsyncClient:
+        c = httpx.AsyncClient(transport=httpx.ASGITransport(app=app), base_url="http://test")
+        clients.append(c)
+        return c
 
     yield make
     for c in clients:
@@ -103,9 +109,29 @@ async def make_user():
 
 
 @pytest.fixture
-async def owner(make_user):
-    api = await make_user()
-    r = await api.post("/api/households", json={"name": "Home"})
-    assert r.status_code == 201, r.text
-    api.hid = r.json()["id"]
-    return api
+def new_household(client):
+    """Creates a household with its first member, signed in. Paths starting "h/" go to that household."""
+
+    async def make(name="Home", member="Michael", password="correct horse 1") -> Api:
+        c = client()
+        r = await c.post("/api/households", json={"name": name, "member_name": member, "password": password})
+        assert r.status_code == 201, r.text
+        return Api(c, r.json())
+
+    return make
+
+
+@pytest.fixture
+def sign_in(client):
+    async def go(name, password, **extra) -> Api:
+        c = client()
+        r = await c.post("/api/auth/sign-in", json={"name": name, "password": password, **extra})
+        assert r.status_code == 200, r.text
+        return Api(c, r.json())
+
+    return go
+
+
+@pytest.fixture
+async def owner(new_household):
+    return await new_household()
