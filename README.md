@@ -13,7 +13,7 @@ One place for a household's calendar, budget and chores. It shows each day's eve
 
 ## Quick start
 
-**Try the front end** (sample data, nothing is saved):
+**Work on the front end** (needs the backend below running on port 8000):
 
 ```bash
 cd frontend
@@ -46,15 +46,15 @@ Then follow [HOSTING.md](HOSTING.md) to add HTTPS with Tailscale and install the
 - Calendar toggle between the events view and a spending heat map
 - Events page with what's coming up, and a Chores page with progress by person and check-offs
 - Separate budget page: spreadsheet-style editable tables, spending-by-category pie chart, daily spending heat map and upcoming bills
-- Upload a picture of a bank statement or transaction screenshot to add its transactions (simulated in the front end for now)
+- Upload a picture of a bank statement or transaction screenshot to add its transactions (the screens are ready; the reader itself isn't set up yet)
 - A count on each tab of what needs attention there, and pull down to refresh on phones and iPad
 
 ## Status
 
-- **Front end:** feature-complete as a clickable app, but it still runs on in-memory sample data.
-- **Backend:** scaffolded with models, routes, migrations and tests for each module's main flow. Still to do: Google sign-in, real statement reading and row-level security.
+- **Front end:** connected to the backend. People sign in with a name and password, and everything they change is saved.
+- **Backend:** models, routes, migrations and tests for every screen. Still to do: real statement reading and row-level security.
 - **Hosting:** Docker Compose + Tailscale setup is ready (see [HOSTING.md](HOSTING.md)).
-- **Next step:** connect the front end to the backend API so data is saved. The store in `frontend/src/state/household.tsx` is the one place to swap sample data for API calls.
+- **Next step:** choose and add a statement reader (`backend/app/modules/uploads/readers.py`).
 
 ## Static prototype
 

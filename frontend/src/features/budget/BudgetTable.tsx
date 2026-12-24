@@ -82,17 +82,22 @@ function AddCategory() {
   const [amount, setAmount] = useState('');
   const [error, setError] = useState('');
 
-  const submit = (e: FormEvent) => {
+  const submit = async (e: FormEvent) => {
     e.preventDefault();
     const n = name.trim();
     const bad = categoryNameError(n, categories);
     if (bad) return setError(bad);
     const cents = amount.trim() ? parseCents(amount) : 0;
     if (cents === null || cents < 0) return setError('Enter the monthly budget as an amount, like 150 or 89.99.');
-    addCategory(n, cents, monthKey(month));
+    // Emptied first, so the next one can be typed while this one saves.
     setName('');
     setAmount('');
     setError('');
+    if (!(await addCategory(n, cents, monthKey(month)))) {
+      setName((x) => x || n);
+      setAmount((x) => x || amount);
+      return setError(`${n} wasn't saved. Try again.`);
+    }
     toast({ type: 'bill', label: 'Budget', title: 'Category added', body: `${n} · ${money2(cents)} a month` });
   };
 

@@ -5,7 +5,7 @@ People sign in with their name and password, as the app's sign-in page asks.
 import uuid
 from datetime import datetime, timedelta, timezone
 
-from fastapi import APIRouter, Depends, HTTPException, Response, status
+from fastapi import APIRouter, Depends, HTTPException, Request, Response, status
 from sqlalchemy import func, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
@@ -13,13 +13,25 @@ from app.core import schemas
 from app.core.config import get_settings
 from app.core.db import get_db, utcnow
 from app.core.deps import Caller, current_member, current_session, require_member
-from app.core.events import EventEnvelope, EventTypes, publish
+from app.core.events import EventEnvelope, EventTypes, publish, run_inprocess
 from app.core.models import Household, Member, Session
 from app.core.security import hash_password, hash_token, new_token, verify_password
 
 auth_router = APIRouter(prefix="/api/auth", tags=["auth"])
 households_router = APIRouter(prefix="/api/households", tags=["households"])
 household_router = APIRouter(prefix="/api/h/{household_id}", tags=["households"])
+
+
+def _set_cookie(response: Response, raw: str) -> None:
+    settings = get_settings()
+    response.set_cookie(
+        settings.session_cookie_name,
+        raw,
+        max_age=settings.session_ttl_days * 86400,
+        httponly=True,
+        secure=settings.is_production,
+        samesite="lax",
+    )
 
 
 async def _start_session(
@@ -36,14 +48,7 @@ async def _start_session(
         )
     )
     await db.commit()
-    response.set_cookie(
-        settings.session_cookie_name,
-        raw,
-        max_age=settings.session_ttl_days * 86400,
-        httponly=True,
-        secure=settings.is_production,
-        samesite="lax",
-    )
+    _set_cookie(response, raw)
     return schemas.SessionOut(
         member=schemas.MemberOut.model_validate(member),
         household=schemas.HouseholdOut.model_validate(household),
@@ -74,7 +79,16 @@ async def create_household(
     )
     db.add(member)
     await db.flush()
-    return await _start_session(db, response, member, household)
+    created = EventEnvelope(
+        type=EventTypes.HOUSEHOLD_CREATED,
+        household_id=household.id,
+        actor_member_id=member.id,
+        payload={"starter_categories": body.starter_categories},
+    )
+    await publish(db, created)
+    out = await _start_session(db, response, member, household)
+    await run_inprocess(db, [created])
+    return out
 
 
 @auth_router.post("/sign-in", response_model=schemas.SessionOut)
@@ -100,11 +114,22 @@ async def sign_out(
     response.delete_cookie(get_settings().session_cookie_name)
 
 
-@auth_router.get("/me", response_model=schemas.MeOut)
-async def me(member: Member = Depends(current_member), db: AsyncSession = Depends(get_db)):
+@auth_router.get("/me", response_model=schemas.SessionOut)
+async def me(
+    request: Request,
+    response: Response,
+    session: Session = Depends(current_session),
+    member: Member = Depends(current_member),
+    db: AsyncSession = Depends(get_db),
+):
+    """Who is signed in on this device. The app calls this when it opens and on every refresh, which
+    gives it the CSRF token back after a reload and renews the cookie along with the session."""
     household = await db.get(Household, member.household_id)
-    return schemas.MeOut(
-        member=schemas.MemberOut.model_validate(member), household=schemas.HouseholdOut.model_validate(household)
+    _set_cookie(response, request.cookies[get_settings().session_cookie_name])
+    return schemas.SessionOut(
+        member=schemas.MemberOut.model_validate(member),
+        household=schemas.HouseholdOut.model_validate(household),
+        csrf_token=session.csrf_token,
     )
 
 
@@ -123,7 +148,19 @@ async def list_members(caller: Caller = Depends(require_member()), db: AsyncSess
 async def add_member(
     body: schemas.MemberIn, caller: Caller = Depends(require_member()), db: AsyncSession = Depends(get_db)
 ):
+    """Adds a person. Someone who was removed comes back as the same member, still able to sign in."""
     name = body.name.strip()
+    removed = await db.scalar(
+        select(Member).where(
+            Member.household_id == caller.household_id, _same_name(name), Member.removed_at.is_not(None)
+        )
+    )
+    if removed is not None:
+        removed.removed_at = None
+        if body.password:
+            removed.password_hash = hash_password(body.password)
+        await db.commit()
+        return removed
     if await _name_taken(db, caller.household_id, name):
         raise HTTPException(status.HTTP_409_CONFLICT, f"{name} is already in the household")
     last = await db.scalar(select(func.max(Member.sort_order)).where(Member.household_id == caller.household_id))
@@ -178,6 +215,9 @@ async def remove_member(
 ):
     """Removes someone but keeps the row, so their name stays on past items. Signs them out everywhere."""
     member = await _get_member(db, caller.household_id, member_id)
+    if member.id == caller.member_id:
+        # Also means a household always keeps someone who can sign in.
+        raise HTTPException(status.HTTP_409_CONFLICT, "You can't remove yourself")
     member.removed_at = utcnow()
     for session in await db.scalars(select(Session).where(Session.member_id == member.id)):
         await db.delete(session)

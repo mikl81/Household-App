@@ -8,15 +8,15 @@ import { useSetDone } from './useSetDone';
  */
 export function useHeldTicks() {
   const setDone = useSetDone();
-  const [held, setHeld] = useState<ReadonlySet<number>>(new Set());
-  const timers = useRef(new Map<number, number>());
+  const [held, setHeld] = useState<ReadonlySet<string>>(new Set());
+  const timers = useRef(new Map<string, number>());
 
-  const release = useCallback((id: number) => {
+  const release = useCallback((id: string) => {
     timers.current.delete(id);
     setHeld((s) => new Set([...s].filter((x) => x !== id)));
   }, []);
   const tick = useCallback(
-    (id: number, done: boolean) => {
+    (id: string, done: boolean) => {
       setDone(id, done);
       window.clearTimeout(timers.current.get(id));
       if (!done) return release(id);

@@ -58,3 +58,12 @@ async def test_removing_a_category_moves_transactions_and_bills(owner):
     assert txs[0]["category_id"] == kids and items[0]["category_id"] == kids
     assert [c["name"] for c in (await owner.get("h/budget/categories")).json()] == ["Kids"]
     assert all(a["category_id"] == kids for a in (await owner.get("h/budget/amounts")).json())
+
+
+async def test_category_usage_counts_every_month(owner):
+    pets = (await owner.post("h/budget/categories", json={"name": "Pets"})).json()["id"]
+    rows = [{"date": d, "description": "Vet", "category_id": pets, "amount_cents": -100} for d in ("2020-01-01", "2026-12-01")]
+    await owner.post("h/budget/transactions", json=rows)
+    bill = {"type": "bill", "date": "2030-01-01", "title": "Insurance", "amount_cents": 500, "category_id": pets}
+    await owner.post("h/calendar/items", json=bill)
+    assert (await owner.get(f"h/budget/categories/{pets}/usage")).json() == {"transactions": 2, "bills": 1}

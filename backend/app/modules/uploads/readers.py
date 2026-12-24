@@ -29,6 +29,11 @@ class FakeReader:
         return list(self._rows)
 
 
+def reader_ready() -> bool:
+    """False until a real reader is set up, so the app can refuse a bank statement instead of storing it."""
+    return not isinstance(get_reader(), NotConfiguredReader)
+
+
 def get_reader() -> StatementReader:
     # TODO: return the real reader once one is chosen.
     return NotConfiguredReader()

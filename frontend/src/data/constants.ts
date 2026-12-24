@@ -23,8 +23,6 @@ export const categoryColor = (c: Category, categories: Category[]) => {
   return n < 0 ? 'var(--mute)' : CAT_COLORS[n % CAT_COLORS.length];
 };
 
-/** The household the sample data is built for. */
-export const SAMPLE_MEMBERS = ['Michael', 'Jordan', 'Ava'];
 
 /** Sequential blue ramp for spending heat maps. More spending always stands out more: darker on light, brighter on dark. */
 export const HEAT_RAMP = [

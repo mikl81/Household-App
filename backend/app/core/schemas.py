@@ -1,5 +1,6 @@
 """Pydantic schemas for the shared core API."""
 import uuid
+from typing import Annotated
 
 from pydantic import BaseModel, ConfigDict, Field
 
@@ -28,6 +29,8 @@ class HouseholdCreateIn(BaseModel):
     timezone: str = "America/Los_Angeles"
     member_name: str = Field(min_length=1, max_length=120)
     password: str = Field(min_length=8)
+    # Budget categories to begin with, in order. The budget module adds them.
+    starter_categories: list[Annotated[str, Field(min_length=1, max_length=80)]] = Field(default=[], max_length=30)
 
 
 class SignInIn(BaseModel):
@@ -41,11 +44,6 @@ class SessionOut(BaseModel):
     member: MemberOut
     household: HouseholdOut
     csrf_token: str
-
-
-class MeOut(BaseModel):
-    member: MemberOut
-    household: HouseholdOut
 
 
 class MemberIn(BaseModel):

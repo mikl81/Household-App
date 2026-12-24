@@ -47,6 +47,9 @@ def _drop_types(names: list[str]) -> None:
 def upgrade() -> None:
     _first_schema().downgrade()
     _drop_types(OLD_ENUMS)
+    # 0001 has a type of this name too. On a new database both migrations share a connection, and
+    # SQLAlchemy 2.1 remembers having made it and skips it here, so make it by hand.
+    op.execute("CREATE TYPE upload_status AS ENUM ('reading', 'ready', 'added', 'failed')")
 
     op.create_table('households',
     sa.Column('name', sa.String(length=120), nullable=False),
@@ -149,7 +152,7 @@ def upgrade() -> None:
     sa.Column('filename', sa.String(length=255), nullable=False),
     sa.Column('content_type', sa.String(length=80), nullable=False),
     sa.Column('storage_path', sa.String(length=500), nullable=True),
-    sa.Column('status', sa.Enum('reading', 'ready', 'added', 'failed', name='upload_status'), nullable=False),
+    sa.Column('status', postgresql.ENUM('reading', 'ready', 'added', 'failed', name='upload_status', create_type=False), nullable=False),
     sa.Column('found', sa.JSON().with_variant(postgresql.JSONB(astext_type=sa.Text()), 'postgresql'), nullable=False),
     sa.Column('error', sa.Text(), nullable=True),
     sa.Column('picture_deleted_at', sa.DateTime(timezone=True), nullable=True),

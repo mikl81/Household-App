@@ -7,7 +7,7 @@ export function useSetDone() {
   const { items, setDone } = useHousehold();
   const { toast } = useUi();
   return useCallback(
-    (id: number, done: boolean) => {
+    (id: string, done: boolean) => {
       const it = items.find((i) => i.id === id);
       if (!it) return;
       setDone(id, done);

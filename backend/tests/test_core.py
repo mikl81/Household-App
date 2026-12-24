@@ -1,3 +1,11 @@
+from datetime import timedelta, timezone
+
+from sqlalchemy import select, update
+
+from app.core.db import SessionLocal, utcnow
+from app.core.models import Session
+
+
 async def test_health(owner):
     assert (await owner.get("/api/health")).json() == {"status": "ok"}
 
@@ -47,3 +55,40 @@ async def test_other_household_is_404(owner, new_household):
     for path in ("members", "budget/categories", "calendar/items?start=2026-12-01&end=2026-12-31", "uploads"):
         r = await other.get(f"/api/h/{owner.hid}/{path}")
         assert r.status_code == 404, (path, r.status_code)
+
+
+async def test_me_gives_the_csrf_token_back_after_a_reload(owner):
+    r = await owner.get("/api/auth/me")
+    assert r.json()["csrf_token"] == owner.csrf
+    assert "hh_session=" in r.headers["set-cookie"]  # the cookie is renewed too
+
+
+async def test_session_window_slides_on_reads(owner):
+    old = utcnow() - timedelta(days=20)
+    async with SessionLocal() as db:
+        await db.execute(update(Session).values(last_seen_at=old, expires_at=old + timedelta(days=30)))
+        await db.commit()
+    await owner.get("h/members")
+    async with SessionLocal() as db:
+        s = await db.scalar(select(Session))
+        assert s.expires_at.replace(tzinfo=timezone.utc) > utcnow() + timedelta(days=29)
+
+
+async def test_new_household_gets_its_starter_categories(client):
+    c = client()
+    body = {"name": "Home", "member_name": "Sam", "password": "long enough", "starter_categories": ["Rent", "Food"]}
+    hid = (await c.post("/api/households", json=body)).json()["household"]["id"]
+    assert [x["name"] for x in (await c.get(f"/api/h/{hid}/budget/categories")).json()] == ["Rent", "Food"]
+    assert [a["amount_cents"] for a in (await c.get(f"/api/h/{hid}/budget/amounts")).json()] == [0, 0]
+
+
+async def test_adding_a_removed_member_brings_them_back(owner, sign_in):
+    ava = (await owner.post("h/members", json={"name": "Ava", "password": "ava's pass"})).json()
+    await owner.delete(f"h/members/{ava['id']}")
+    back = await owner.post("h/members", json={"name": "ava"})
+    assert back.status_code == 201 and back.json() == ava
+    await sign_in("Ava", "ava's pass")
+
+
+async def test_cannot_remove_yourself(owner):
+    assert (await owner.delete(f"h/members/{owner.member['id']}")).status_code == 409

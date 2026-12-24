@@ -21,7 +21,7 @@ function whenPhrase(k: DayKey, today: DayKey) {
 
 interface RowProps {
   i: Item;
-  tick: (id: number, done: boolean) => void;
+  tick: (id: string, done: boolean) => void;
   /** The chosen day's chores are drawn larger. */
   big?: boolean;
   /** Says which day it was for, when the list isn't grouped by day. */

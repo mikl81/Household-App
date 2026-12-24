@@ -79,6 +79,7 @@ name only.
 
 | Event | Publisher | Subscribers |
 |---|---|---|
+| HouseholdCreated | core | budget: adds the starter categories, before the request answers |
 | MemberRemoved | core | (live updates) |
 | StatementReviewed | uploads | budget: adds the kept rows as transactions |
 | TransactionsRecorded | budget | (live updates) |
@@ -91,16 +92,15 @@ All under `/api/h/{household_id}` unless noted.
 
 | Screen | Endpoints |
 |---|---|
-| Create household, sign in, sign out | `POST /api/households`, `POST /api/auth/sign-in`, `POST /api/auth/sign-out`, `GET /api/auth/me` |
+| Create household, sign in, sign out | `POST /api/households`, `POST /api/auth/sign-in`, `POST /api/auth/sign-out`, `GET /api/auth/me` (also returns the CSRF token and renews the cookie, so the app calls it on opening) |
 | Settings: people | `GET/POST members`, `PATCH/DELETE members/{id}` |
 | Home, Calendar, Events, Chores, item pop-up and form | `GET calendar/items?start&end`, `POST calendar/items` (with `repeat`), `PATCH/DELETE calendar/items/{id}?series=` |
-| Budget sheet and categories | `GET/POST budget/categories`, `PATCH budget/categories/{id}`, `DELETE budget/categories/{id}?move_to=` |
+| Budget sheet and categories | `GET/POST budget/categories`, `PATCH budget/categories/{id}`, `GET budget/categories/{id}/usage`, `DELETE budget/categories/{id}?move_to=` |
 | Monthly amounts | `GET budget/amounts`, `PUT budget/categories/{id}/amounts`, `PUT budget/categories/{id}/plan` (undo) |
 | Transactions | `GET budget/transactions?start&end`, `POST budget/transactions` (one or many), `PATCH/DELETE budget/transactions/{id}` |
 | Upload statement | `POST uploads`, `GET uploads/{id}`, `POST uploads/{id}/add`, `DELETE uploads/{id}` |
 
 ## Main TODOs
 
-- Connect the React app's store (`frontend/src/state/household.tsx`) to these endpoints
-- A real `StatementReader` (vision model or OCR) in `uploads/readers.py`
+- A real `StatementReader` (vision model or OCR) in `uploads/readers.py`. Until there is one, uploading answers 503 and stores nothing
 - Row-level security policies in a migration, and the two-household tenancy suite on Postgres

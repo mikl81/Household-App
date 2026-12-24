@@ -1,137 +1,123 @@
-import { createContext, useCallback, useContext, useEffect, useMemo, useReducer, useState, type ReactNode } from 'react';
-import { createSampleData } from '../data/sampleData';
+import { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
+import {
+  fromItem, fromPlan, fromTransaction, toItem, toPlan, toTransaction,
+  type RemoteAmount, type RemoteCategory, type RemoteItem, type RemoteMember, type RemoteTransaction,
+} from '../data/remote';
 import { budgetsIn } from '../data/selectors';
-import { INCOME, type BudgetPlan, type Category, type Item, type Transaction } from '../data/types';
+import type { BudgetPlan, Category, Item, Transaction } from '../data/types';
+import { api, ApiError } from '../lib/api';
+import { dayKey, parseDay, type DayKey } from '../lib/dates';
+import { useSession } from './session';
+import { useUi } from './ui';
 
 /**
- * Household data store. In production these actions become calls to the
- * FastAPI modules (/api/h/{household}/calendar, /chores, /budget); here they
- * change in-memory sample data.
+ * Household data store, backed by the API (/api/h/{household}/calendar, /budget, /members).
+ *
+ * `confirmed` is what the server last said. Edits show at once: each waits in `pending` and is
+ * replayed on top until the server accepts it, or dropped with a message if it doesn't. New rows
+ * appear once the server has made them. Every call goes through one queue, so a refresh can never
+ * land halfway through a change and undo it.
  */
-interface State {
-  items: Item[];
-  transactions: Transaction[];
-  /** What each category gets a month, by the month the amount starts. Read it with budgetsIn(). */
-  budgets: BudgetPlan;
-  /** Budget categories in the order the household lists them. */
-  categories: Category[];
+interface Data {
+  items: RemoteItem[];
+  transactions: RemoteTransaction[];
+  /** In the order the household lists them. */
+  categories: RemoteCategory[];
+  amounts: RemoteAmount[];
   /** The people in the household, in the order they were added. */
-  members: string[];
-  nextId: number;
+  members: RemoteMember[];
+  /** Items and transactions are fetched a calendar year at a time; these years are here. */
+  years: number[];
 }
+type Change = (d: Data) => Data;
+
+const EMPTY: Data = { items: [], transactions: [], categories: [], amounts: [], members: [], years: [] };
 
 /** Case-insensitive match, so "ava" and "Ava " are the same person or category. */
 const same = (a: string, b: string) => a.trim().toLowerCase() === b.trim().toLowerCase();
 export const hasName = (list: string[], name: string) => list.some((x) => same(x, name));
 
-type Action =
-  | { type: 'addItem'; item: Omit<Item, 'id'> }
-  | { type: 'updateItem'; id: number; changes: Partial<Item> }
-  | { type: 'deleteItem'; id: number }
-  | { type: 'addTransactions'; transactions: Omit<Transaction, 'id'>[] }
-  | { type: 'updateTransaction'; id: number; changes: Partial<Transaction> }
-  | { type: 'deleteTransaction'; id: number }
-  | { type: 'setBudget'; category: Category; cents: number; from: string }
-  | { type: 'putBudget'; category: Category; plan: BudgetPlan[string] }
-  | { type: 'addCategory'; name: string; cents: number; from: string }
-  | { type: 'renameCategory'; name: Category; to: string }
-  | { type: 'removeCategory'; name: Category; moveTo: Category }
-  | { type: 'addMember'; name: string }
-  | { type: 'removeMember'; name: string };
-
-/** Transactions and bills filed under one category, refiled under another. */
-const moveCategory = (s: State, from: Category, to: Category) => ({
-  transactions: s.transactions.map((t) => (t.category === from ? { ...t, category: to } : t)),
-  // A bill's Who mirrors its category.
-  items: s.items.map((i) => (i.type === 'bill' && i.category === from ? { ...i, category: to, who: to } : i)),
-});
-
-function reducer(s: State, a: Action): State {
-  switch (a.type) {
-    case 'addItem':
-      return { ...s, items: [...s.items, { ...a.item, id: s.nextId }], nextId: s.nextId + 1 };
-    case 'updateItem':
-      return { ...s, items: s.items.map((i) => (i.id === a.id ? { ...i, ...a.changes } : i)) };
-    case 'deleteItem':
-      return { ...s, items: s.items.filter((i) => i.id !== a.id) };
-    case 'addTransactions':
-      return {
-        ...s,
-        transactions: [...s.transactions, ...a.transactions.map((t, n) => ({ ...t, id: s.nextId + n }))],
-        nextId: s.nextId + a.transactions.length,
-      };
-    case 'updateTransaction':
-      return {
-        ...s,
-        transactions: s.transactions.map((t) => {
-          if (t.id !== a.id) return t;
-          const next = { ...t, ...a.changes };
-          // Income is always positive. A budget category can hold spending (negative) or a refund (positive).
-          if (next.category === INCOME) next.amount = Math.abs(next.amount);
-          return next;
-        }),
-      };
-    case 'deleteTransaction':
-      return { ...s, transactions: s.transactions.filter((t) => t.id !== a.id) };
-    case 'setBudget': {
-      // The amount holds from this month on; months that already set their own later keep it.
-      if (budgetsIn(s.budgets, a.from)[a.category] === a.cents) return s;
-      return { ...s, budgets: { ...s.budgets, [a.category]: { ...s.budgets[a.category], [a.from]: a.cents } } };
-    }
-    case 'putBudget':
-      return { ...s, budgets: { ...s.budgets, [a.category]: a.plan } };
-    case 'addCategory': {
-      const name = a.name.trim();
-      if (!name || same(name, INCOME) || hasName(s.categories, name)) return s;
-      return { ...s, categories: [...s.categories, name], budgets: { ...s.budgets, [name]: { [a.from]: a.cents } } };
-    }
-    case 'renameCategory': {
-      const to = a.to.trim();
-      const taken = s.categories.some((c) => c !== a.name && same(c, to));
-      if (!to || same(to, INCOME) || taken) return s;
-      const { [a.name]: plan = {}, ...rest } = s.budgets;
-      return { ...s, ...moveCategory(s, a.name, to), categories: s.categories.map((c) => (c === a.name ? to : c)), budgets: { ...rest, [to]: plan } };
-    }
-    case 'removeCategory': {
-      if (s.categories.length < 2 || !s.categories.includes(a.moveTo) || a.moveTo === a.name) return s;
-      const { [a.name]: _gone, ...budgets } = s.budgets;
-      return { ...s, ...moveCategory(s, a.name, a.moveTo), categories: s.categories.filter((c) => c !== a.name), budgets };
-    }
-    case 'addMember': {
-      const name = a.name.trim();
-      if (!name || hasName(s.members, name)) return s;
-      return { ...s, members: [...s.members, name] };
-    }
-    case 'removeMember':
-      // Their items keep the name, so past chores still read correctly.
-      return { ...s, members: s.members.filter((m) => m !== a.name) };
-  }
-}
+const edit = <T extends { id: string }>(rows: T[], id: string, changes: Partial<T>) => rows.map((r) => (r.id === id ? { ...r, ...changes } : r));
+const without = <T extends { id: string }>(rows: T[], id: string) => rows.filter((r) => r.id !== id);
 
 /** How often an open screen re-fetches, and how old data may get before screens warn that it is stale. */
 export const REFRESH_MS = 5 * 60_000;
 export const STALE_MS = 15 * 60_000;
 
-/**
- * When the data was last confirmed current, and whether the device is online.
- * With the API connected, refresh() re-fetches and only moves syncedAt on success,
- * so a wall iPad that loses its connection shows its age instead of a false "on track".
- * The in-memory sample data is always current while the device is online.
- */
-function useSync() {
+/** The years a screen about this day reads: its own month and the ones either side. */
+const yearsAround = (day: DayKey) => {
+  const d = parseDay(day);
+  return [...new Set([-1, 1].map((n) => new Date(d.getFullYear(), d.getMonth() + n, 1).getFullYear()))];
+};
+
+function useHouseholdStore() {
+  const { household, renew, expire } = useSession();
+  const { day, today, toast } = useUi();
+  const base = `h/${household?.id}`;
+
+  const [confirmed, setConfirmed] = useState<Data | null>(null);
+  const [pending, setPending] = useState<{ key: number; apply: Change }[]>([]);
+  const data = useMemo(() => pending.reduce((d, p) => p.apply(d), confirmed ?? EMPTY), [confirmed, pending]);
+  // Actions read the newest data without being rebuilt each time it changes.
+  const latest = useRef(data);
+  latest.current = data;
+
   const [syncedAt, setSyncedAt] = useState(() => new Date());
   const [online, setOnline] = useState(() => navigator.onLine);
-  const refresh = useCallback(() => {
-    if (navigator.onLine) setSyncedAt(new Date());
+  const [failed, setFailed] = useState(false);
+
+  const queue = useRef<Promise<unknown>>(Promise.resolve());
+  const enqueue = useCallback(<T,>(work: () => Promise<T>): Promise<T> => {
+    const result = queue.current.then(work);
+    queue.current = result.catch(() => {});
+    return result;
   }, []);
+
+  // Years to keep loaded: around today, around the chosen day, and any already visited.
+  const wanted = useRef<number[]>([]);
+  const refreshing = useRef<Promise<void> | null>(null);
+  const refresh = useCallback(() => {
+    refreshing.current ??= enqueue(async () => {
+      refreshing.current = null;
+      const years = [...wanted.current];
+      const byYear = <T,>(path: string) =>
+        Promise.all(years.map((y) => api<T[]>('GET', `${base}/${path}?start=${dayKey(y, 0, 1)}&end=${dayKey(y, 11, 31)}`))).then((r) => r.flat());
+      try {
+        const [items, transactions, categories, amounts, members] = await Promise.all([
+          byYear<RemoteItem>('calendar/items'),
+          byYear<RemoteTransaction>('budget/transactions'),
+          api<RemoteCategory[]>('GET', `${base}/budget/categories`),
+          api<RemoteAmount[]>('GET', `${base}/budget/amounts`),
+          api<RemoteMember[]>('GET', `${base}/members`),
+          renew(),
+        ]);
+        setConfirmed({ items, transactions, categories, amounts, members, years });
+        setSyncedAt(new Date());
+        setFailed(false);
+      } catch (e) {
+        if (e instanceof ApiError && e.status === 401) expire();
+        else setFailed(true);
+      }
+    });
+    return refreshing.current;
+  }, [base, enqueue, renew, expire]);
+
+  const need = [...new Set([...yearsAround(today), ...yearsAround(day)])].join();
+  useEffect(() => {
+    const missing = need.split(',').map(Number).filter((y) => !wanted.current.includes(y));
+    if (!missing.length) return;
+    wanted.current = [...wanted.current, ...missing];
+    void refresh();
+  }, [need, refresh]);
+
   useEffect(() => {
     const up = () => {
       setOnline(true);
-      refresh();
+      void refresh();
     };
     const down = () => setOnline(false);
-    const onShow = () => document.visibilityState === 'visible' && refresh();
-    const id = window.setInterval(refresh, REFRESH_MS);
+    const onShow = () => document.visibilityState === 'visible' && void refresh();
+    const id = window.setInterval(() => void refresh(), REFRESH_MS);
     window.addEventListener('online', up);
     window.addEventListener('offline', down);
     document.addEventListener('visibilitychange', onShow);
@@ -142,37 +128,193 @@ function useSync() {
       document.removeEventListener('visibilitychange', onShow);
     };
   }, [refresh]);
-  return { syncedAt, online, refresh, markSaved: refresh };
-}
 
-function useHouseholdStore() {
-  const [state, dispatch] = useReducer(reducer, undefined, createSampleData);
-  const sync = useSync();
-  const actions = useMemo(
-    () => ({
-      addItem: (item: Omit<Item, 'id'>) => dispatch({ type: 'addItem', item }),
-      updateItem: (id: number, changes: Partial<Item>) => dispatch({ type: 'updateItem', id, changes }),
-      deleteItem: (id: number) => dispatch({ type: 'deleteItem', id }),
-      setDone: (id: number, done: boolean) => dispatch({ type: 'updateItem', id, changes: { done } }),
-      addTransactions: (transactions: Omit<Transaction, 'id'>[]) => dispatch({ type: 'addTransactions', transactions }),
-      updateTransaction: (id: number, changes: Partial<Transaction>) => dispatch({ type: 'updateTransaction', id, changes }),
-      deleteTransaction: (id: number) => dispatch({ type: 'deleteTransaction', id }),
-      /** Sets a category's monthly amount from a month ("2026-12") on. */
-      setBudget: (category: Category, cents: number, from: string) => dispatch({ type: 'setBudget', category, cents, from }),
-      /** Puts back a category's whole plan, to undo setBudget. */
-      putBudget: (category: Category, plan: BudgetPlan[string]) => dispatch({ type: 'putBudget', category, plan }),
-      addCategory: (name: string, cents: number, from: string) => dispatch({ type: 'addCategory', name, cents, from }),
-      renameCategory: (name: Category, to: string) => dispatch({ type: 'renameCategory', name, to }),
-      removeCategory: (name: Category, moveTo: Category) => dispatch({ type: 'removeCategory', name, moveTo }),
-      addMember: (name: string) => dispatch({ type: 'addMember', name }),
-      removeMember: (name: string) => dispatch({ type: 'removeMember', name }),
-    }),
-    [],
+  const nextKey = useRef(1);
+  /**
+   * Sends one change. `apply` shows it straight away; leave it out for something the server has to
+   * make first, and return a Change from `send` to put the result in. Resolves to whether it was saved.
+   */
+  const save = useCallback(
+    async (send: () => Promise<Change | void>, apply?: Change): Promise<boolean> => {
+      const key = nextKey.current++;
+      if (apply) setPending((p) => [...p, { key, apply }]);
+      const settle = () => setPending((p) => p.filter((x) => x.key !== key));
+      try {
+        await enqueue(async () => {
+          // Some calls answer with a row that `apply` already covers; only a function is a Change.
+          const result = await send();
+          const change = typeof result === 'function' ? result : apply;
+          if (change) setConfirmed((d) => d && change(d));
+          settle();
+        });
+        setSyncedAt(new Date());
+        return true;
+      } catch (e) {
+        settle();
+        const err = e instanceof ApiError ? e : new ApiError(0, 'Something went wrong.');
+        if (err.status === 401) {
+          expire();
+          return false;
+        }
+        const body = err.status === 404 ? 'It was deleted or changed on another device.' : err.message;
+        toast({ type: 'bill', label: 'Not saved', title: "That change wasn't saved", body });
+        // Whatever was refused, the server's version is the one to show.
+        if (!err.unreachable) void refresh();
+        return false;
+      }
+    },
+    [enqueue, expire, refresh, toast],
   );
-  // Every local change counts as saved; with the API this happens when the write succeeds.
-  const { markSaved } = sync;
-  useEffect(markSaved, [state, markSaved]);
-  return { ...state, ...actions, sync: { syncedAt: sync.syncedAt, online: sync.online, refresh: sync.refresh } };
+
+  const actions = useMemo(() => {
+    const categoryId = (name: string) => latest.current.categories.find((c) => c.name === name)?.id ?? null;
+    /** For a category or person that was there when the screen was drawn but has gone since. */
+    const gone = () => Promise.reject(new ApiError(404, ''));
+    const memberId = (name: string) => latest.current.members.find((m) => m.name === name)?.id;
+    /** Deleting something already deleted elsewhere is what was wanted. */
+    const remove = (path: string) =>
+      api('DELETE', `${base}/${path}`).catch((e) => {
+        if (!(e instanceof ApiError && e.status === 404)) throw e;
+      });
+
+    const updateItem = (id: string, changes: Partial<Item>) => {
+      const patch = fromItem(changes, categoryId);
+      return save(
+        async () => {
+          const [row] = await api<RemoteItem[]>('PATCH', `${base}/calendar/items/${id}`, patch);
+          return (d) => ({ ...d, items: edit(d.items, id, row) });
+        },
+        (d) => ({ ...d, items: edit(d.items, id, patch) }),
+      );
+    };
+    const putAmounts = (id: string, rows: Omit<RemoteAmount, 'category_id'>[]): Change => (d) => ({
+      ...d,
+      amounts: [...d.amounts.filter((a) => a.category_id !== id), ...rows.map((r) => ({ ...r, category_id: id }))],
+    });
+
+    return {
+      /** Adds an item, or one per date when it repeats. */
+      addItem: (item: Omit<Item, 'id'>, repeat?: { every: 'weekly' | 'biweekly' | 'monthly'; until: DayKey }) =>
+        save(async () => {
+          const rows = await api<RemoteItem[]>('POST', `${base}/calendar/items`, { ...fromItem(item, categoryId), repeat });
+          return (d) => ({ ...d, items: [...d.items, ...rows] });
+        }),
+      updateItem,
+      deleteItem: (id: string) => save(() => remove(`calendar/items/${id}`), (d) => ({ ...d, items: without(d.items, id) })),
+      setDone: (id: string, done: boolean) => updateItem(id, { done }),
+
+      addTransactions: (transactions: Omit<Transaction, 'id'>[]) =>
+        save(async () => {
+          const rows = await api<RemoteTransaction[]>('POST', `${base}/budget/transactions`, transactions.map((t) => fromTransaction(t, categoryId)));
+          return (d) => ({ ...d, transactions: [...d.transactions, ...rows] });
+        }),
+      updateTransaction: (id: string, changes: Partial<Transaction>) => {
+        const patch = fromTransaction(changes, categoryId);
+        return save(
+          async () => {
+            const row = await api<RemoteTransaction>('PATCH', `${base}/budget/transactions/${id}`, patch);
+            return (d) => ({ ...d, transactions: edit(d.transactions, id, row) });
+          },
+          (d) => ({ ...d, transactions: edit(d.transactions, id, patch) }),
+        );
+      },
+      deleteTransaction: (id: string) =>
+        save(() => remove(`budget/transactions/${id}`), (d) => ({ ...d, transactions: without(d.transactions, id) })),
+
+      /** Sets a category's monthly amount from a month ("2026-12") on. Months that already set their own later keep it. */
+      setBudget: (category: Category, cents: number, from: string) => {
+        const id = categoryId(category);
+        if (!id) return save(gone);
+        const plan = toPlan(latest.current.categories, latest.current.amounts)[category];
+        if (budgetsIn({ [category]: plan }, from)[category] === cents && Object.keys(plan).length) return Promise.resolve(true);
+        const [row] = fromPlan({ [from]: cents });
+        return save(
+          () => api('PUT', `${base}/budget/categories/${id}/amounts`, row),
+          putAmounts(id, fromPlan({ ...plan, [from]: cents })),
+        );
+      },
+      /** Puts back a category's whole plan, to undo setBudget. */
+      putBudget: (category: Category, plan: BudgetPlan[string]) => {
+        const id = categoryId(category);
+        if (!id) return save(gone);
+        const rows = fromPlan(plan);
+        return save(() => api('PUT', `${base}/budget/categories/${id}/plan`, rows), putAmounts(id, rows));
+      },
+      addCategory: (name: string, cents: number, from: string) =>
+        save(async () => {
+          const first = { from_month: `${from}-01`, amount_cents: cents };
+          const row = await api<RemoteCategory>('POST', `${base}/budget/categories`, { name: name.trim(), ...first });
+          return (d) => putAmounts(row.id, [first])({ ...d, categories: [...d.categories, row] });
+        }),
+      renameCategory: (name: Category, to: string) => {
+        const id = categoryId(name);
+        if (!id) return save(gone);
+        return save(
+          () => api('PATCH', `${base}/budget/categories/${id}`, { name: to.trim() }),
+          (d) => ({ ...d, categories: edit(d.categories, id, { name: to.trim() }) }),
+        );
+      },
+      /** Removes a category; its transactions and bills move to another one. */
+      removeCategory: (name: Category, moveTo: Category) => {
+        const id = categoryId(name);
+        const target = categoryId(moveTo);
+        if (!id || !target) return save(gone);
+        const refile = <T extends { category_id: string | null }>(rows: T[]) => rows.map((r) => (r.category_id === id ? { ...r, category_id: target } : r));
+        return save(
+          () => api('DELETE', `${base}/budget/categories/${id}?move_to=${target}`),
+          (d) => ({
+            ...d,
+            items: refile(d.items),
+            transactions: refile(d.transactions),
+            categories: without(d.categories, id),
+            amounts: d.amounts.filter((a) => a.category_id !== id),
+          }),
+        );
+      },
+      /** How many transactions and bills are filed under a category, in every month and not only the loaded ones. */
+      categoryUsage: (name: Category) => api<{ transactions: number; bills: number }>('GET', `${base}/budget/categories/${categoryId(name)}/usage`),
+
+      addMember: (name: string) =>
+        save(async () => {
+          const row = await api<RemoteMember>('POST', `${base}/members`, { name: name.trim() });
+          // Someone who was removed keeps their old place in the order, which the server knows.
+          const members = await api<RemoteMember[]>('GET', `${base}/members`).catch(() => null);
+          return (d) => ({ ...d, members: members ?? [...d.members, row] });
+        }),
+      /** Their items keep the name, so past chores still read correctly. */
+      removeMember: (name: string) => {
+        const id = memberId(name);
+        if (!id) return save(gone);
+        return save(() => remove(`members/${id}`), (d) => ({ ...d, members: without(d.members, id) }));
+      },
+      setPassword: (name: string, password: string) => {
+        const id = memberId(name);
+        if (!id) return save(gone);
+        return save(async () => {
+          const row = await api<RemoteMember>('PATCH', `${base}/members/${id}`, { password });
+          return (d) => ({ ...d, members: edit(d.members, id, row) });
+        });
+      },
+    };
+  }, [base, save]);
+
+  const shown = useMemo(
+    () => ({
+      items: data.items.map((i) => toItem(i, data.categories)),
+      transactions: data.transactions.map((t) => toTransaction(t, data.categories)),
+      /** What each category gets a month, by the month the amount starts. Read it with budgetsIn(). */
+      budgets: toPlan(data.categories, data.amounts),
+      categories: data.categories.map((c) => c.name),
+      members: data.members.map((m) => m.name),
+      /** The members who have a password, so can sign in. */
+      canSignIn: data.members.filter((m) => m.has_password).map((m) => m.name),
+    }),
+    [data],
+  );
+  /** Whether everything a screen about this day shows has been fetched. */
+  const loaded = (k: DayKey) => yearsAround(k).every((y) => data.years.includes(y));
+
+  return { ...shown, ...actions, base, loaded, sync: { syncedAt, online, failed, refresh } };
 }
 
 type Store = ReturnType<typeof useHouseholdStore>;

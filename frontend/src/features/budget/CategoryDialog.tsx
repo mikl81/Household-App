@@ -1,4 +1,4 @@
-import { useState, type FormEvent } from 'react';
+import { useEffect, useState, type FormEvent } from 'react';
 import { useHousehold } from '../../state/household';
 import { useUi } from '../../state/ui';
 import { categoryNameError } from './BudgetTable';
@@ -8,16 +8,26 @@ const focusOnMount = (el: HTMLElement | null) => el?.focus();
 
 /** Rename a budget category, or remove it and say where its transactions and bills go. */
 export function CategoryDialog({ name }: { name: string }) {
-  const { categories, transactions, items, renameCategory, removeCategory } = useHousehold();
+  const { categories, categoryUsage, renameCategory, removeCategory } = useHousehold();
   const { setDialog, toast } = useUi();
   const [to, setTo] = useState(name);
   const [error, setError] = useState('');
   const [removing, setRemoving] = useState(false);
   const others = categories.filter((c) => c !== name);
   const [moveTo, setMoveTo] = useState(others[0] ?? '');
-  const txs = transactions.filter((t) => t.category === name).length;
-  const bills = items.filter((i) => i.type === 'bill' && i.category === name).length;
-  const inUse = txs + bills > 0;
+  // Counted by the server, because only the years being looked at are loaded here. Until it has
+  // answered, or if it can't, say that things may move and ask where.
+  const [usage, setUsage] = useState<{ transactions: number; bills: number } | null>(null);
+  useEffect(() => {
+    if (!removing) return;
+    let open = true;
+    categoryUsage(name).then((u) => open && setUsage(u), () => {});
+    return () => {
+      open = false;
+    };
+  }, [removing, name, categoryUsage]);
+  const inUse = !usage || usage.transactions + usage.bills > 0;
+  const things = usage ? [usage.transactions && count(usage.transactions, 'transaction'), usage.bills && count(usage.bills, 'bill')].filter(Boolean).join(' and ') : 'transactions and bills';
 
   const rename = (e: FormEvent) => {
     e.preventDefault();
@@ -36,7 +46,7 @@ export function CategoryDialog({ name }: { name: string }) {
         <h2 tabIndex={-1} ref={focusOnMount}>Remove {name}?</h2>
         <p>
           {inUse
-            ? `Its ${[txs && count(txs, 'transaction'), bills && count(bills, 'bill')].filter(Boolean).join(' and ')} will move to the category you pick. `
+            ? `Its ${things} will move to the category you pick. `
             : 'Nothing is filed under it. '}
           Its budget goes away in every month. This can't be undone.
         </p>

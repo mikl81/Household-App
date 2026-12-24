@@ -5,9 +5,9 @@ import type { ItemType } from '../data/types';
 
 /** Which pop-up is open. Only one at a time, like the prototype. */
 export type Dialog =
-  | { kind: 'item'; id: number }
+  | { kind: 'item'; id: string }
   | { kind: 'day'; date: DayKey }
-  | { kind: 'form'; id?: number; date?: DayKey; type?: ItemType }
+  | { kind: 'form'; id?: string; date?: DayKey; type?: ItemType }
   | { kind: 'upload' }
   | { kind: 'category'; name: string }
   | { kind: 'settings' }

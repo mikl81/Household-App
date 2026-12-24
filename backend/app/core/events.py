@@ -43,6 +43,7 @@ class EventTypes:
     """Every event in the system. Add new ones here so the catalogue stays in one place."""
 
     # Core
+    HOUSEHOLD_CREATED = "HouseholdCreated"
     MEMBER_REMOVED = "MemberRemoved"
     # Budget
     TRANSACTIONS_RECORDED = "TransactionsRecorded"

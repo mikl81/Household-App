@@ -9,6 +9,12 @@ from . import service
 from .schemas import TransactionIn
 
 
+@on(EventTypes.HOUSEHOLD_CREATED, durable=False)
+async def add_starter_categories(event: EventEnvelope, db: AsyncSession) -> None:
+    """A new household starts with a few categories, each with no budget yet."""
+    await service.add_starter_categories(db, event.household_id, event.payload["starter_categories"])
+
+
 @on(EventTypes.STATEMENT_REVIEWED)
 @idempotent
 async def add_transactions_from_statement(event: EventEnvelope, db: AsyncSession) -> None:

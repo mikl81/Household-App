@@ -23,7 +23,8 @@ const REPEATS: { id: Repeat; label: string }[] = [
   { id: 'biweekly', label: 'Every 2 weeks' },
   { id: 'monthly', label: 'Every month' },
 ];
-const MAX_REPEATS = 104;
+/** The same limit as the backend, which makes the dates; the ones here are for the count and the message. */
+const MAX_REPEATS = 400;
 const EVERYONE = 'Everyone';
 
 /** Every date from start to until (inclusive) at the chosen interval. Monthly keeps the day of the month where it can. */
@@ -76,6 +77,7 @@ export function ItemForm({ item, date, type }: Props) {
     [],
   );
   const [f, setF] = useState(initial);
+  const [saving, setSaving] = useState(false);
   const [errors, setErrors] = useState<Partial<Record<Field, string>>>({});
   const set = <K extends keyof typeof f>(k: K, v: (typeof f)[K]) => {
     setF((x) => ({ ...x, [k]: v }));
@@ -100,7 +102,7 @@ export function ItemForm({ item, date, type }: Props) {
   const toggleWho = (p: string) =>
     set('who', p === EVERYONE ? (f.who.includes(EVERYONE) ? [] : [EVERYONE]) : f.who.includes(p) ? f.who.filter((w) => w !== p) : [...f.who.filter((w) => w !== EVERYONE), p]);
 
-  const save = (e?: FormEvent) => {
+  const save = async (e?: FormEvent) => {
     e?.preventDefault();
     const title = f.title.trim();
     const cents = parseCents(f.amount);
@@ -123,8 +125,13 @@ export function ItemForm({ item, date, type }: Props) {
       ? { ...base, time: '', who: f.category, where: '', amount: cents ?? 0, category: f.category }
       : { ...base, time: from24(f.time), who: f.who.join(', '), where: f.where.trim(), amount: undefined, category: undefined };
     const dates = editing ? [f.date] : occurrences(f.date, f.until, f.repeat);
-    if (item) updateItem(item.id, { ...data, date: f.date });
-    else for (const k of dates) addItem({ ...data, date: k, done: false });
+    setSaving(true);
+    const ok = item
+      ? await updateItem(item.id, { ...data, date: f.date })
+      : await addItem({ ...data, date: f.date, done: false }, f.repeat === 'none' ? undefined : { every: f.repeat, until: f.until });
+    setSaving(false);
+    // The form stays open with everything typed, so it can be tried again.
+    if (!ok) return;
 
     formDirty.current = false;
     if (!f.date.startsWith(monthKey(month))) setDay(f.date);
@@ -168,7 +175,7 @@ export function ItemForm({ item, date, type }: Props) {
         </fieldset>
         <label className="full">
           Title
-          <input id="f-title" value={f.title} onChange={(e) => set('title', e.target.value)} placeholder={bill ? 'e.g. Water bill' : "e.g. Grandma's birthday dinner"} autoFocus {...invalid('title')} />
+          <input id="f-title" value={f.title} onChange={(e) => set('title', e.target.value)} placeholder={bill ? 'e.g. Water bill' : "e.g. Grandma's birthday dinner"} maxLength={200} autoFocus {...invalid('title')} />
           {err('title')}
         </label>
         <label>
@@ -259,7 +266,7 @@ export function ItemForm({ item, date, type }: Props) {
             {!bill && (
               <label className="full">
                 Where
-                <input value={f.where} onChange={(e) => set('where', e.target.value)} />
+                <input maxLength={255} value={f.where} onChange={(e) => set('where', e.target.value)} />
               </label>
             )}
             <label className="full">
@@ -273,7 +280,7 @@ export function ItemForm({ item, date, type }: Props) {
           </div>
         </details>
         <div className="row full" style={{ marginTop: 0 }}>
-          <button type="submit" className="pri">{editing ? 'Save changes' : bill ? 'Add bill' : 'Add'}</button>
+          <button type="submit" className="pri" disabled={saving}>{saving ? 'Saving…' : editing ? 'Save changes' : bill ? 'Add bill' : 'Add'}</button>
           {editing && <button type="button" className="danger" onClick={remove}>Delete</button>}
           <button
             type="button"

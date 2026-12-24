@@ -2,7 +2,7 @@
 import uuid
 
 from fastapi import HTTPException, status
-from sqlalchemy import Uuid, column, delete, select, table, update
+from sqlalchemy import Uuid, column, delete, func, select, table, update
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core.deps import Caller
@@ -10,7 +10,7 @@ from app.core.events import EventEnvelope, EventTypes, publish
 
 from . import repository
 from .models import INCOME, BudgetAmount, Category, Transaction
-from .schemas import AmountIn, CategoryIn, CategoryPatch, TransactionIn, TransactionPatch
+from .schemas import AmountIn, CategoryIn, CategoryPatch, CategoryUsage, TransactionIn, TransactionPatch
 
 # Bills on the calendar are filed under a category too. They belong to the calendar
 # module, so removing a category refiles them through the table, not its model.
@@ -48,6 +48,24 @@ async def add_category(db: AsyncSession, caller: Caller, body: CategoryIn) -> Ca
     db.add(BudgetAmount(category_id=category.id, from_month=body.from_month, amount_cents=body.amount_cents))
     await db.commit()
     return category
+
+
+async def add_starter_categories(db: AsyncSession, household_id: uuid.UUID, names: list[str]) -> None:
+    rows = [Category(household_id=household_id, name=n, sort_order=i + 1) for i, n in enumerate(names)]
+    db.add_all(rows)
+    await db.flush()
+    db.add_all(BudgetAmount(category_id=c.id, from_month=None, amount_cents=0) for c in rows)
+    await db.commit()
+
+
+async def category_usage(db: AsyncSession, caller: Caller, category_id: uuid.UUID) -> CategoryUsage:
+    await get_category(db, caller, category_id)
+
+    async def count(cols) -> int:
+        q = select(func.count()).where(cols.household_id == caller.household_id, cols.category_id == category_id)
+        return await db.scalar(q) or 0
+
+    return CategoryUsage(transactions=await count(Transaction), bills=await count(_items.c))
 
 
 async def update_category(db: AsyncSession, caller: Caller, category_id: uuid.UUID, body: CategoryPatch) -> Category:

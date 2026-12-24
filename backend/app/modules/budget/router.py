@@ -13,7 +13,7 @@ from app.core.deps import Caller, require_member
 
 from . import repository, service
 from .schemas import (
-    AmountIn, AmountOut, CategoryIn, CategoryOut, CategoryPatch, TransactionIn, TransactionOut, TransactionPatch,
+    AmountIn, AmountOut, CategoryIn, CategoryOut, CategoryPatch, CategoryUsage, TransactionIn, TransactionOut, TransactionPatch,
 )
 
 router = APIRouter(prefix="/api/h/{household_id}/budget", tags=["budget"])
@@ -35,6 +35,12 @@ async def update_category(
     category_id: uuid.UUID, body: CategoryPatch, caller: Caller = Depends(anyone), db: AsyncSession = Depends(get_db)
 ):
     return await service.update_category(db, caller, category_id, body)
+
+
+@router.get("/categories/{category_id}/usage", response_model=CategoryUsage)
+async def category_usage(category_id: uuid.UUID, caller: Caller = Depends(anyone), db: AsyncSession = Depends(get_db)):
+    """What removing the category would move."""
+    return await service.category_usage(db, caller, category_id)
 
 
 @router.delete("/categories/{category_id}", status_code=204)

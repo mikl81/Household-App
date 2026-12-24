@@ -13,14 +13,14 @@ const FIRST_ROWS = 12;
  * category, a refund to it, or income. So an amount never needs a minus sign.
  */
 const REFUND = 'refund:';
-const kindOf = (t: Pick<Transaction, 'category' | 'amount'>) => (t.category !== INCOME && t.amount > 0 ? REFUND : '') + t.category;
-const fromKind = (kind: string, cents: number) => {
+export const kindOf = (t: Pick<Transaction, 'category' | 'amount'>) => (t.category !== INCOME && t.amount > 0 ? REFUND : '') + t.category;
+export const fromKind = (kind: string, cents: number) => {
   const refund = kind.startsWith(REFUND);
   const category = refund ? kind.slice(REFUND.length) : kind;
   return { category, amount: refund || category === INCOME ? Math.abs(cents) : -Math.abs(cents) };
 };
 
-function KindOptions({ categories }: { categories: Category[] }) {
+export function KindOptions({ categories }: { categories: Category[] }) {
   return (
     <>
       <optgroup label="Spending">
@@ -41,7 +41,8 @@ export function TransactionsTable({ filter, setFilter }: { filter: Category | nu
   const [adding, setAdding] = useState(false);
   const [all, setAll] = useState(false);
   const mk = monthKey(month);
-  const list = transactions.filter((t) => t.date.startsWith(mk) && (!filter || t.category === filter)).sort((a, b) => b.date.localeCompare(a.date) || b.id - a.id);
+  // They arrive oldest first, so turning them round puts the latest added on top within a day.
+  const list = transactions.filter((t) => t.date.startsWith(mk) && (!filter || t.category === filter)).reverse().sort((a, b) => b.date.localeCompare(a.date));
   const rows = all ? list : list.slice(0, FIRST_ROWS);
 
   const remove = (t: Transaction) => {
@@ -97,6 +98,7 @@ export function TransactionsTable({ filter, setFilter }: { filter: Category | nu
                       data-col="desc"
                       defaultValue={t.description}
                       title={t.description}
+                      maxLength={255}
                       aria-label={`Description: ${label}`}
                       onBlur={(e) => {
                         const v = e.target.value.trim();
@@ -154,8 +156,9 @@ function AddTransaction({ onClose }: { onClose: () => void }) {
   const [kind, setKind] = useState('');
   const [amount, setAmount] = useState('');
   const [error, setError] = useState('');
+  const [saving, setSaving] = useState(false);
 
-  const save = (e: FormEvent) => {
+  const save = async (e: FormEvent) => {
     e.preventDefault();
     const cents = parseCents(amount);
     const what = description.trim();
@@ -163,7 +166,10 @@ function AddTransaction({ onClose }: { onClose: () => void }) {
     if (!cents) return setError('Enter the amount, like 42.50.');
     if (!kind) return setError('Pick a category.');
     if (!date) return setError('Pick the date.');
-    addTransactions([{ date, description: what, ...fromKind(kind, cents) }]);
+    setSaving(true);
+    const ok = await addTransactions([{ date, description: what, ...fromKind(kind, cents) }]);
+    setSaving(false);
+    if (!ok) return setError("It wasn't saved. Try again.");
     toast({ type: 'bill', label: 'Budget', title: 'Transaction added', body: `${what} · ${money2(Math.abs(cents))} · ${shortDay(date)}` });
     onClose();
   };
@@ -172,7 +178,7 @@ function AddTransaction({ onClose }: { onClose: () => void }) {
     <form className="addtx form" onSubmit={save} noValidate>
       <label>
         What for
-        <input autoFocus value={description} onChange={(e) => setDescription(e.target.value)} placeholder="e.g. Safeway" />
+        <input autoFocus value={description} onChange={(e) => setDescription(e.target.value)} placeholder="e.g. Safeway" maxLength={255} />
       </label>
       <label>
         Amount
@@ -194,7 +200,7 @@ function AddTransaction({ onClose }: { onClose: () => void }) {
       </label>
       {error && <p className="err" role="alert">{error}</p>}
       <div className="row full" style={{ marginTop: 0 }}>
-        <button type="submit" className="pri">Save</button>
+        <button type="submit" className="pri" disabled={saving}>{saving ? 'Saving…' : 'Save'}</button>
         <button type="button" className="ghost" onClick={onClose}>Cancel</button>
       </div>
     </form>

@@ -1,11 +1,18 @@
 import uuid
 from pathlib import Path
 
+import pytest
+
 from app.core.db import SessionLocal
 from app.modules.uploads import service
 from app.modules.uploads.models import Upload
 from app.modules.uploads.readers import FakeReader
 from app.modules.uploads.schemas import FoundRow
+
+
+@pytest.fixture(autouse=True)
+def reader_set_up(monkeypatch):
+    monkeypatch.setattr("app.modules.uploads.router.reader_ready", lambda: True)
 
 
 async def _read(upload_id, reader):
@@ -50,3 +57,9 @@ async def test_picture_deleted_when_reading_fails(owner):
 async def test_rejects_non_image(owner):
     r = await owner.post("h/uploads", files={"file": ("x.exe", b"MZ", "application/octet-stream")})
     assert r.status_code == 415
+
+
+async def test_nothing_is_stored_without_a_reader(owner, monkeypatch):
+    monkeypatch.setattr("app.modules.uploads.router.reader_ready", lambda: False)
+    r = await owner.post("h/uploads", files={"file": ("s.png", b"\x89PNG", "image/png")})
+    assert r.status_code == 503 and (await owner.get("h/uploads")).json() == []

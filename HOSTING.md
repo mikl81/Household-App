@@ -122,6 +122,7 @@ Copy backups somewhere other than the PC.
 - Prefer a public web address instead? Cloudflare Tunnel can point at the same
   port 8080, but then anyone can reach the sign-in page, so add Cloudflare Access
   in front of it.
-- **Current limitation:** the React app still runs on in-browser sample data, so
-  changes you make in it are not saved yet. The backend and database are running and
-  ready; connecting the app's screens to the `/api` routes is the next step.
+- **First time:** open the app and choose *New here? Set up a household*. Then add the
+  other people in Settings, and set a password for each one who should sign in.
+- **Current limitation:** reading statement pictures isn't set up yet, so *Upload
+  statement* says so and saves nothing. Add transactions by hand for now.

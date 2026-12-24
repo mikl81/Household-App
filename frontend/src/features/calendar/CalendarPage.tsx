@@ -41,7 +41,7 @@ export function CalendarPage() {
   const onDayClick = (e: MouseEvent, k: DayKey) => {
     const target = (e.target as HTMLElement).closest<HTMLElement>('button');
     if (target?.dataset.add) return setDialog({ kind: 'form', date: k });
-    if (target?.dataset.item) return setDialog({ kind: 'item', id: Number(target.dataset.item) });
+    if (target?.dataset.item) return setDialog({ kind: 'item', id: target.dataset.item });
     setDay(k === today ? null : k);
     setDialog({ kind: 'day', date: k });
   };
