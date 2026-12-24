@@ -16,6 +16,8 @@ from .schemas import AmountIn, CategoryIn, CategoryPatch, CategoryUsage, Transac
 # module, so removing a category refiles them through the table, not its model.
 _items = table("items", column("household_id", Uuid), column("category_id", Uuid))
 
+NO_INCOME = "Income has to be more than $0.00"
+
 
 def _bad(code: int, msg: str) -> HTTPException:
     return HTTPException(code, msg)
@@ -137,14 +139,12 @@ async def _check_category(db: AsyncSession, caller: Caller, tx: Transaction) -> 
     if tx.is_income:
         tx.category_id = None
         tx.amount_cents = abs(tx.amount_cents)
+        if tx.amount_cents == 0:
+            raise _bad(422, NO_INCOME)
     elif tx.category_id is None:
         raise _bad(422, "Pick a category, or mark it as income")
     else:
         await get_category(db, caller, tx.category_id)
-
-
-class UnknownCategory(ValueError):
-    pass
 
 
 async def add_transactions(
@@ -159,7 +159,9 @@ async def add_transactions(
     txs = []
     for body in rows:
         if not body.is_income and body.category_id not in known:
-            raise UnknownCategory("Category not found")
+            raise _bad(422, "One of the categories is no longer there. Pick another")
+        if body.is_income and body.amount_cents == 0:
+            raise _bad(422, NO_INCOME)
         tx = Transaction(household_id=household_id, upload_id=upload_id, **body.model_dump())
         db.add(tx)
         txs.append(tx)

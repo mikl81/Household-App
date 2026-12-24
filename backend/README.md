@@ -70,8 +70,9 @@ app/
 ```
 
 Every module has the same files: `models`, `schemas`, `repository` (always filters
-on `household_id`), `service`, `router`, `subscribers` and `jobs`. Modules never
-import each other; they talk through events. Where one table points at another
+on `household_id`), `service`, `router`, `subscribers` and `jobs`. Modules
+talk through events and don't import each other, with one exception: uploads calls the
+budget's service to add the kept rows, so they and the upload are saved together or not at all. Where one table points at another
 module's (a bill's category, a transaction's upload) the foreign key is by table
 name only.
 
@@ -81,7 +82,6 @@ name only.
 |---|---|---|
 | HouseholdCreated | core | budget: adds the starter categories, before the request answers |
 | MemberRemoved | core | (live updates) |
-| StatementReviewed | uploads | budget: adds the kept rows as transactions |
 | TransactionsRecorded | budget | (live updates) |
 
 Every event also goes to the household's Redis channel for live updates.

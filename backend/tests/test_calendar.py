@@ -55,3 +55,18 @@ async def test_other_households_category_is_refused(owner, new_household):
         "type": "bill", "date": "2026-12-01", "title": "Power", "amount_cents": 100, "category_id": cat,
     })
     assert r.status_code == 422
+
+
+async def test_changing_type_with_people(owner):
+    cat = await _category(owner)
+    [bill] = (await owner.post("h/calendar/items", json={
+        "type": "bill", "date": "2026-12-01", "title": "Power", "amount_cents": 8999, "category_id": cat,
+    })).json()
+    [chore] = (await owner.post("h/calendar/items", json={
+        "type": "chore", "date": "2026-12-02", "title": "Feed the cat", "picture": "pet",
+    })).json()
+    # Only the type and people are sent; the old amount, category and picture have to go by themselves.
+    [event] = (await owner.patch(f"h/calendar/items/{bill['id']}", json={"type": "event", "people": [{"name": "Michael"}]})).json()
+    assert (event["type"], event["amount_cents"], event["category_id"]) == ("event", None, None)
+    [task] = (await owner.patch(f"h/calendar/items/{chore['id']}", json={"type": "task", "people": [{"name": "Michael"}]})).json()
+    assert (task["type"], task["picture"], [p["name"] for p in task["people"]]) == ("task", None, ["Michael"])

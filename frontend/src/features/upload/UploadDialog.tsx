@@ -24,8 +24,6 @@ interface Row {
 
 const POLL_MS = 1500;
 const GIVE_UP_MS = 2 * 60_000;
-/** The kept rows are added by the worker, a few seconds after this pop-up closes. */
-const SHOW_AFTER_MS = [4000, 12_000];
 
 const wait = (ms: number) => new Promise<void>((r) => setTimeout(r, ms));
 
@@ -112,8 +110,8 @@ export function UploadDialog() {
     });
     added.current = true;
     setDialog(null);
-    toast({ type: 'task', title: `Added ${kept.length} transaction${kept.length === 1 ? '' : 's'}`, body: 'They show on the calendar days and in the budget sheet in a few seconds.' });
-    for (const ms of SHOW_AFTER_MS) window.setTimeout(() => void sync.refresh(), ms);
+    toast({ type: 'task', title: `Added ${kept.length} transaction${kept.length === 1 ? '' : 's'}`, body: 'They show on the calendar days and in the budget sheet.' });
+    void sync.refresh();
   };
   const onAdd = () => {
     setAdding(true);

@@ -47,8 +47,6 @@ class EventTypes:
     MEMBER_REMOVED = "MemberRemoved"
     # Budget
     TRANSACTIONS_RECORDED = "TransactionsRecorded"
-    # Uploads
-    STATEMENT_REVIEWED = "StatementReviewed"
 
 
 Handler = Callable[[EventEnvelope, AsyncSession], Awaitable[None]]

@@ -5,7 +5,7 @@ Spent, left, the pie chart and the heat maps are added up by the app from these.
 import datetime as dt
 import uuid
 
-from fastapi import APIRouter, Depends, HTTPException, Query
+from fastapi import APIRouter, Depends, Query
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core.db import get_db
@@ -89,10 +89,7 @@ async def list_transactions(
 async def add_transactions(
     body: list[TransactionIn], caller: Caller = Depends(anyone), db: AsyncSession = Depends(get_db)
 ):
-    try:
-        txs = await service.add_transactions(db, caller.household_id, body, caller.member_id)
-    except service.UnknownCategory as e:
-        raise HTTPException(422, str(e)) from None
+    txs = await service.add_transactions(db, caller.household_id, body, caller.member_id)
     await db.commit()
     return txs
 

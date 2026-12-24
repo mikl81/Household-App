@@ -17,7 +17,6 @@ import pytest  # noqa: E402
 from app.core.db import Base, engine  # noqa: E402
 from app.main import app  # noqa: E402
 from app.modules import load  # noqa: E402
-from app.worker.dispatcher import dispatch_outbox, handle_event  # noqa: E402
 
 load("models")
 
@@ -28,37 +27,6 @@ async def fresh_db():
         await conn.run_sync(Base.metadata.drop_all)
         await conn.run_sync(Base.metadata.create_all)
     yield
-
-
-class FakeRedis:
-    """Stands in for ArqRedis: runs enqueued handler jobs immediately."""
-
-    def __init__(self):
-        self.published = []
-        self._jobs = set()
-
-    async def enqueue_job(self, name, *args, _job_id=None):
-        if _job_id in self._jobs:
-            return
-        self._jobs.add(_job_id)
-        assert name == "handle_event"
-        await handle_event({}, *args)
-
-    async def publish(self, channel, data):
-        self.published.append((channel, data))
-
-
-@pytest.fixture
-def drain():
-    """Run the outbox dispatcher until empty, executing every durable handler."""
-    redis = FakeRedis()
-
-    async def run():
-        while await dispatch_outbox({"redis": redis}):
-            pass
-        return redis
-
-    return run
 
 
 class Api:
