@@ -82,7 +82,8 @@ def new_household(client):
 
     async def make(name="Home", member="Michael", password="correct horse 1") -> Api:
         c = client()
-        r = await c.post("/api/households", json={"name": name, "member_name": member, "password": password})
+        body = {"name": name, "member_name": member, "email": f"{member}@example.com", "password": password}
+        r = await c.post("/api/households", json=body)
         assert r.status_code == 201, r.text
         return Api(c, r.json())
 
@@ -91,9 +92,9 @@ def new_household(client):
 
 @pytest.fixture
 def sign_in(client):
-    async def go(name, password, **extra) -> Api:
+    async def go(email, password) -> Api:
         c = client()
-        r = await c.post("/api/auth/sign-in", json={"name": name, "password": password, **extra})
+        r = await c.post("/api/auth/sign-in", json={"email": email, "password": password})
         assert r.status_code == 200, r.text
         return Api(c, r.json())
 

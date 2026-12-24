@@ -55,7 +55,7 @@ Three things matter equally, and a calendar, a budget app and a chore chart used
 - All data changes go through the store in `frontend/src/state/household.tsx`, which is where the backend API will be connected.
 
 **Undecided / not built yet:**
-- Real accounts (the sign-in screen is a front-end stand-in that accepts any password), Google sign-in, and whether children get their own logins.
+- Google sign-in, and whether children get their own logins. (People sign in with an email, unique across the server, and a password. Someone without an email is in the household but can't sign in.)
 - Real statement reading and row-level security.
 - Whether children can see the budget.
 

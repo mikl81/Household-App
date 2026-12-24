@@ -20,7 +20,8 @@ pytest                             # uses SQLite; set HH_DATABASE_URL to run on 
 ```
 
 Migrations: `0001_initial_schema.py` was the first scaffold; `0002_schema_from_the_app.py`
-drops it and creates the current tables (the app only ever ran on sample data). Run
+drops it and creates the current tables (the app only ever ran on sample data);
+`0003_member_email.py` adds emails and keeps every account. Run
 `alembic upgrade head` (the root `compose.yaml` does this for you). For new tables,
 `alembic revision --autogenerate -m "..."` against Postgres. Row-level-security
 policies are still a TODO (the template in `alembic/script.py.mako` shows how).
@@ -34,7 +35,7 @@ development only.
 | Table | What it holds |
 |---|---|
 | `households` | One family, and the time zone that decides what "today" is |
-| `members` | The people in it. They sign in with name and password; removing someone sets `removed_at` so their name stays on old items |
+| `members` | The people in it. They sign in with email and password, and an email is unique across the whole server; `email` is empty for people who don't sign in. Accounts from before 0003 sign in by name until the app has asked for their email. Removing someone sets `removed_at` so their name stays on old items |
 | `sessions` | Who is signed in on a device (hash of the cookie) |
 | `items` | Everything on a day: events, tasks, errands, chores and bills. Repeats are one row per date sharing `series_id`. Bills need `amount_cents` and `category_id`; only chores have a `picture`. `done` is the tick (paid, for a bill) |
 | `item_people` | The Who on an item: a member, or any name as written |
@@ -58,7 +59,7 @@ app/
     deps.py             require_member(): session cookie, CSRF, household check
     events.py           event envelope, catalogue, publish() to outbox, @on subscribers, @idempotent
     security.py         Argon2id passwords, opaque tokens
-    router.py           /api/households, /api/auth (sign-in by name), /api/h/{id}/members
+    router.py           /api/households, /api/auth (sign-in by email), /api/h/{id}/members
   modules/
     _template/          copy this to start a new module
     calendar/           items and the people on them, repeats as a series

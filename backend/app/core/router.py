@@ -1,6 +1,6 @@
 """Shared core endpoints: creating a household, signing in, and the people in it.
 
-People sign in with their name and password, as the app's sign-in page asks.
+People sign in with their email and password. An email is unique across every household on the server.
 """
 import uuid
 from datetime import datetime, timedelta, timezone
@@ -67,15 +67,36 @@ async def _name_taken(db: AsyncSession, household_id: uuid.UUID, name: str, but:
     return await db.scalar(q) is not None
 
 
+async def _check_email_free(db: AsyncSession, email: str, but: uuid.UUID | None = None) -> None:
+    if await _email_taken(db, email, but):
+        raise HTTPException(status.HTTP_409_CONFLICT, f"{email} already belongs to an account")
+
+
+async def _email_taken(db: AsyncSession, email: str, but: uuid.UUID | None = None) -> bool:
+    q = select(Member.id).where(Member.email == email, Member.removed_at.is_(None))
+    if but is not None:
+        q = q.where(Member.id != but)
+    return await db.scalar(q) is not None
+
+
+def _check_can_sign_in(member: Member) -> None:
+    if member.email is None:
+        raise HTTPException(status.HTTP_422_UNPROCESSABLE_CONTENT, "Add an email to sign in with first")
+
+
 @households_router.post("", response_model=schemas.SessionOut, status_code=201)
 async def create_household(
     body: schemas.HouseholdCreateIn, response: Response, db: AsyncSession = Depends(get_db)
 ):
+    await _check_email_free(db, body.email)
     household = Household(name=body.name.strip(), timezone=body.timezone)
     db.add(household)
     await db.flush()
     member = Member(
-        household_id=household.id, name=body.member_name.strip(), password_hash=hash_password(body.password)
+        household_id=household.id,
+        name=body.member_name.strip(),
+        email=body.email,
+        password_hash=hash_password(body.password),
     )
     db.add(member)
     await db.flush()
@@ -93,14 +114,24 @@ async def create_household(
 
 @auth_router.post("/sign-in", response_model=schemas.SessionOut)
 async def sign_in(body: schemas.SignInIn, response: Response, db: AsyncSession = Depends(get_db)):
-    q = select(Member).where(_same_name(body.name), Member.removed_at.is_(None), Member.password_hash.is_not(None))
-    if body.household_id is not None:
-        q = q.where(Member.household_id == body.household_id)
-    for member in await db.scalars(q):
-        if verify_password(member.password_hash, body.password):
-            household = await db.get(Household, member.household_id)
-            return await _start_session(db, response, member, household)
-    raise HTTPException(status.HTTP_401_UNAUTHORIZED, "Wrong name or password")
+    typed = body.email.strip().lower()
+    can_sign_in = select(Member).where(Member.removed_at.is_(None), Member.password_hash.is_not(None))
+    found = list(await db.scalars(can_sign_in.where(Member.email == typed)))
+    if not found:
+        # Accounts from before emails were added go by name, only until they have an email.
+        found = list(await db.scalars(can_sign_in.where(Member.email.is_(None), func.lower(Member.name) == typed)))
+    matches = [m for m in found if verify_password(m.password_hash, body.password)]
+    if len(matches) > 1:
+        # Same name and password in two households: never guess which one to open.
+        raise HTTPException(
+            status.HTTP_409_CONFLICT,
+            "That name is in more than one household. Ask someone in yours to add your email in Settings.",
+        )
+    if not matches:
+        raise HTTPException(status.HTTP_401_UNAUTHORIZED, "Wrong email or password")
+    member = matches[0]
+    household = await db.get(Household, member.household_id)
+    return await _start_session(db, response, member, household)
 
 
 @auth_router.post("/sign-out", status_code=204)
@@ -148,17 +179,25 @@ async def list_members(caller: Caller = Depends(require_member()), db: AsyncSess
 async def add_member(
     body: schemas.MemberIn, caller: Caller = Depends(require_member()), db: AsyncSession = Depends(get_db)
 ):
-    """Adds a person. Someone who was removed comes back as the same member, still able to sign in."""
+    """Adds a person. Someone who was removed comes back as the same member, still able to sign in
+    unless their email has been taken since."""
     name = body.name.strip()
+    if body.email:
+        await _check_email_free(db, body.email)
     removed = await db.scalar(
         select(Member).where(
             Member.household_id == caller.household_id, _same_name(name), Member.removed_at.is_not(None)
         )
     )
     if removed is not None:
+        if body.email:
+            removed.email = body.email
+        elif removed.email and await _email_taken(db, removed.email):
+            removed.email = removed.password_hash = None
         removed.removed_at = None
         removed.name = name
         if body.password:
+            _check_can_sign_in(removed)
             removed.password_hash = hash_password(body.password)
         await db.commit()
         return removed
@@ -168,9 +207,12 @@ async def add_member(
     member = Member(
         household_id=caller.household_id,
         name=name,
+        email=body.email,
         password_hash=hash_password(body.password) if body.password else None,
         sort_order=(last or 0) + 1,
     )
+    if body.password:
+        _check_can_sign_in(member)
     db.add(member)
     await db.commit()
     return member
@@ -200,7 +242,11 @@ async def update_member(
         if await _name_taken(db, caller.household_id, name, but=member.id):
             raise HTTPException(status.HTTP_409_CONFLICT, f"{name} is already in the household")
         member.name = name
+    if body.email is not None:
+        await _check_email_free(db, body.email, but=member.id)
+        member.email = body.email
     if body.password is not None:
+        _check_can_sign_in(member)
         member.password_hash = hash_password(body.password)
     if body.sort_order is not None:
         member.sort_order = body.sort_order
