@@ -14,6 +14,8 @@ from .schemas import ItemIn, ItemPatch, PersonIn, Repeat
 
 MAX_REPEATS = 400  # a little over a year of weekly items, more than the form offers
 
+REPEATS = {"weekly": "Every week", "biweekly": "Every 2 weeks", "monthly": "Every month"}
+
 
 def occurrences(start: dt.date, repeat: Repeat | None) -> list[dt.date]:
     """Every date from start to repeat.until (inclusive). Monthly keeps the day of the month where it can."""
@@ -78,11 +80,12 @@ async def _check(db: AsyncSession, caller: Caller, item: Item) -> None:
 
 async def create(db: AsyncSession, caller: Caller, body: ItemIn) -> list[Item]:
     dates = occurrences(body.date, body.repeat)
-    series_id = uuid.uuid4() if len(dates) > 1 else None
     fields = body.model_dump(exclude={"date", "repeat", "people"})
+    if len(dates) > 1:
+        fields |= {"series_id": uuid.uuid4(), "repeats": REPEATS[body.repeat.every]}
     items = []
     for k in dates:
-        item = Item(household_id=caller.household_id, date=k, series_id=series_id, **fields)
+        item = Item(household_id=caller.household_id, date=k, **fields)
         item.people = await _people(db, caller, body.people)
         await _check(db, caller, item)
         db.add(item)

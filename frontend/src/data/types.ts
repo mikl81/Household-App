@@ -22,6 +22,10 @@ export interface Item {
   picture?: ChorePicture;
   /** Set when it was imported from Google Calendar. It is the household's own from then on. */
   source?: 'google';
+  /** Shared by the dates of one repeating item (or of something that lasts several days). */
+  series?: string;
+  /** How it repeats, such as "Every week". */
+  repeats?: string;
 }
 
 export type ChorePicture = 'clean' | 'trash' | 'laundry' | 'dishes' | 'plants' | 'vacuum' | 'bathroom' | 'pet' | 'bed' | 'cooking';

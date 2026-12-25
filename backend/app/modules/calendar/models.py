@@ -58,6 +58,8 @@ class Item(IdMixin, HouseholdScoped, TimestampMixin, Base):
     done: Mapped[bool] = mapped_column(Boolean, default=False)  # for a bill: paid
     everyone: Mapped[bool] = mapped_column(Boolean, default=False)
     series_id: Mapped[uuid.UUID | None] = mapped_column(Uuid, nullable=True, index=True)
+    # How it repeats, in words: "Every week". Google has patterns the form doesn't offer.
+    repeats: Mapped[str | None] = mapped_column(String(120), nullable=True)
     picture: Mapped[ChorePicture | None] = mapped_column(Enum(ChorePicture, name="chore_picture"), nullable=True)
     amount_cents: Mapped[int | None] = mapped_column(BigInteger, nullable=True)
     # Budget categories belong to the budget module; the FK is by table name only.

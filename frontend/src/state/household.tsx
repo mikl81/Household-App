@@ -39,6 +39,11 @@ export const hasName = (list: string[], name: string) => list.some((x) => same(x
 
 const edit = <T extends { id: string }>(rows: T[], id: string, changes: Partial<T>) => rows.map((r) => (r.id === id ? { ...r, ...changes } : r));
 const without = <T extends { id: string }>(rows: T[], id: string) => rows.filter((r) => r.id !== id);
+/** Whether a row is this item, or with `later` also one of the dates after it in the same repeat. */
+const covers = (rows: RemoteItem[], id: string, later: boolean) => {
+  const from = rows.find((r) => r.id === id);
+  return (r: RemoteItem) => r.id === id || (later && !!from?.series_id && r.series_id === from.series_id && r.date >= from.date);
+};
 
 /** How often an open screen re-fetches, and how old data may get before screens warn that it is stale. */
 export const REFRESH_MS = 5 * 60_000;
@@ -177,14 +182,20 @@ function useHouseholdStore() {
         if (!(e instanceof ApiError && e.status === 404)) throw e;
       });
 
-    const updateItem = (id: string, changes: Partial<Item>) => {
+    /** With `later`, also changes the dates after it in the same repeat. A new date only ever moves the item itself. */
+    const updateItem = (id: string, changes: Partial<Item>, later = false) => {
       const patch = fromItem(changes, categoryId);
+      const { date: _date, ...shared } = patch;
       return save(
         async () => {
-          const [row] = await api<RemoteItem[]>('PATCH', `${base}/calendar/items/${id}`, patch);
-          return (d) => ({ ...d, items: edit(d.items, id, row) });
+          const rows = await api<RemoteItem[]>('PATCH', `${base}/calendar/items/${id}?series=${later}`, patch);
+          const saved = new Map(rows.map((r) => [r.id, r]));
+          return (d) => ({ ...d, items: d.items.map((r) => saved.get(r.id) ?? r) });
         },
-        (d) => ({ ...d, items: edit(d.items, id, patch) }),
+        (d) => {
+          const hit = covers(d.items, id, later);
+          return { ...d, items: d.items.map((r) => (r.id === id ? { ...r, ...patch } : hit(r) ? { ...r, ...shared } : r)) };
+        },
       );
     };
     const putAmounts = (id: string, rows: Omit<RemoteAmount, 'category_id'>[]): Change => (d) => ({
@@ -200,7 +211,14 @@ function useHouseholdStore() {
           return (d) => ({ ...d, items: [...d.items, ...rows] });
         }),
       updateItem,
-      deleteItem: (id: string) => save(() => remove(`calendar/items/${id}`), (d) => ({ ...d, items: without(d.items, id) })),
+      deleteItem: (id: string, later = false) =>
+        save(
+          () => remove(`calendar/items/${id}?series=${later}`),
+          (d) => {
+            const hit = covers(d.items, id, later);
+            return { ...d, items: d.items.filter((r) => !hit(r)) };
+          },
+        ),
       setDone: (id: string, done: boolean) => updateItem(id, { done }),
 
       addTransactions: (transactions: Omit<Transaction, 'id'>[]) =>
