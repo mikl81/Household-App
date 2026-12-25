@@ -32,7 +32,7 @@ src/
     calendar/            month grid (a week list on phones), day and item pop-ups, add/edit form, colour wheel
     events/              Events page
     chores/              Chores page: filter by person, today first, missed, coming up
-    budget/              budget page, bills, editable tables, category pop-up, pie chart, heat map
+    budget/              budget page, bills, editable tables, category pop-up, pie chart, heat map, spreadsheet import
     signin/              sign-in screen and first-time household setup
     google/              Settings > Google Calendar: connect an account, choose calendars
     upload/              statement upload: check what was read, then add it

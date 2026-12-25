@@ -65,6 +65,7 @@ export function BudgetPage() {
           <p>{totalSpent > 0 ? `${top} is the biggest category at ${money(spent[top])}, ${Math.round((spent[top] / totalSpent) * 100)}% of spending.` : `No spending ${past ? 'was recorded' : 'yet'} in ${name}.`}</p>
           <div className="row" style={{ marginTop: 'auto' }}>
             <button className="pri" onClick={() => setDialog({ kind: 'upload' })}>Upload statement</button>
+            <button onClick={() => setDialog({ kind: 'import' })}>Import a spreadsheet</button>
           </div>
         </div>
         <dl className="totals">

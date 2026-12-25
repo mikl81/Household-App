@@ -2,13 +2,16 @@ import datetime as dt
 import uuid
 from typing import Annotated
 
-from pydantic import AfterValidator, BaseModel, ConfigDict, Field, model_validator
+from pydantic import AfterValidator, BaseModel, ConfigDict, Field, StringConstraints, model_validator
+
+from .spreadsheets import MAX_CENTS, MAX_ROWS
 
 
 def _first_of_month(v: dt.date | None) -> dt.date | None:
     return v.replace(day=1) if v else v
 
 
+Name = Annotated[str, StringConstraints(strip_whitespace=True, min_length=1, max_length=80)]
 Month = Annotated[dt.date | None, AfterValidator(_first_of_month)]
 
 
@@ -84,3 +87,58 @@ class TransactionOut(BaseModel):
     is_income: bool
     amount_cents: int
     upload_id: uuid.UUID | None
+
+
+class ImportBudgetRow(BaseModel):
+    """A monthly amount a spreadsheet would change."""
+
+    category: str
+    is_new: bool
+    from_month: dt.date
+    amount_cents: int
+    before_cents: int | None = Field(description="What the category gets that month now; empty = nothing yet")
+
+
+class ImportTransactionRow(BaseModel):
+    date: dt.date
+    description: str
+    amount_cents: int
+    is_income: bool
+    category: str | None = Field(description="One the household has or the file adds; empty = not known")
+    written_category: str = Field(description="The category as it is in the file")
+    already: bool = Field(description="A saved transaction looks the same")
+    saved_matches: int = Field(description="How many saved transactions look the same. Sent back when saving")
+
+
+class ImportPreview(BaseModel):
+    """What a spreadsheet would change. With any problems the file has to be fixed first."""
+
+    budget: list[ImportBudgetRow]
+    transactions: list[ImportTransactionRow]
+    unchanged: int = Field(description="Budget rows that match what is saved")
+    problems: list[str]
+    ignored: list[str] = Field(description="Sheets without the template's headings")
+
+
+class ImportBudgetIn(BaseModel):
+    category: Name
+    from_month: Annotated[dt.date, AfterValidator(_first_of_month)]
+    amount_cents: int = Field(ge=0, le=MAX_CENTS)
+
+
+class ImportTransactionIn(BaseModel):
+    date: dt.date
+    description: str = Field(min_length=1, max_length=255)
+    amount_cents: int = Field(ge=-MAX_CENTS, le=MAX_CENTS)
+    is_income: bool = False
+    category: str | None = None
+    # The amount and match count from the preview, to notice if the rows were saved in the meantime.
+    read_cents: int
+    saved_matches: int
+
+
+class ImportIn(BaseModel):
+    """The rows the person kept."""
+
+    budget: list[ImportBudgetIn] = Field(default=[], max_length=MAX_ROWS)
+    transactions: list[ImportTransactionIn] = Field(default=[], max_length=MAX_ROWS)

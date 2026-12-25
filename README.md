@@ -47,6 +47,7 @@ Then follow [HOSTING.md](HOSTING.md) to add HTTPS with Tailscale and install the
 - Events page with what's coming up, and a Chores page with progress by person and check-offs
 - Separate budget page: spreadsheet-style editable tables, spending-by-category pie chart, daily spending heat map and upcoming bills
 - Upload a picture of a bank statement or transaction screenshot to add its transactions (the screens are ready; the reader itself isn't set up yet)
+- Import a budget and transactions from Excel or CSV: download a template, fill it in, and check the changes before they are saved
 - A count on each tab of what needs attention there, and pull down to refresh on phones and iPad
 
 ## Status

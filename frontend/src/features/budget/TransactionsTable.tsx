@@ -135,7 +135,7 @@ export function TransactionsTable({ filter, setFilter }: { filter: Category | nu
           </tbody>
         </table>
       ) : (
-        <p className="note">{filter ? `Nothing under ${filter} this month.` : 'No transactions this month yet. Add one, or upload a statement.'}</p>
+        <p className="note">{filter ? `Nothing under ${filter} this month.` : 'No transactions this month yet. Add one, upload a statement or import a spreadsheet.'}</p>
       )}
       {list.length > FIRST_ROWS && (
         <div className="row">
