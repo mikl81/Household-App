@@ -20,6 +20,8 @@ export interface Item {
   category?: Category;
   /** Chores only: a picture chosen by hand; otherwise it is guessed from the title. */
   picture?: ChorePicture;
+  /** From Google Calendar, so it can't be changed here: the calendars it is in, and its page at Google ("" when private). */
+  google?: { calendars: string[]; url: string };
 }
 
 export type ChorePicture = 'clean' | 'trash' | 'laundry' | 'dishes' | 'plants' | 'vacuum' | 'bathroom' | 'pet' | 'bed' | 'cooking';

@@ -34,6 +34,7 @@ src/
     chores/              Chores page: filter by person, today first, missed, coming up
     budget/              budget page, bills, editable tables, category pop-up, pie chart, heat map
     signin/              sign-in screen and first-time household setup
+    google/              Settings > Google Calendar: connect an account, choose calendars
     upload/              statement upload: check what was read, then add it
 ```
 
@@ -45,6 +46,7 @@ src/
 - `state/session.tsx` asks `/api/auth/me` who is signed in when the app opens. Nothing about the person is kept on the device.
 - `state/household.tsx` is the one place data changes. Edits show at once and are taken back, with a message, if the server refuses them. New things appear once the server has saved them, so a form stays open if saving fails. All calls go through one queue, so a refresh can't undo a change halfway.
 - Items and transactions are fetched a calendar year at a time, as you move around. Everything is fetched again every 5 minutes, when the app comes back to the front, and when the device comes back online.
+- Events from Google Calendar come from `google/events` and join `items` as events with a `google` field. They are read-only: the pop-up links to Google instead of offering Edit.
 - Budgets are stored by the month each amount starts in (`BudgetPlan` in `data/types.ts`), so a change never alters earlier months; read one month with `budgetsIn()`. `useAttention()` works out the count on each tab from the same data.
 
 ## Installing on iPad (PWA)

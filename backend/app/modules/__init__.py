@@ -17,7 +17,7 @@ Every module has the same layout, copied from `_template/`:
 import importlib
 from types import ModuleType
 
-MODULES = ["budget", "calendar", "uploads"]
+MODULES = ["budget", "calendar", "google_calendar", "uploads"]
 
 
 def load(part: str) -> list[ModuleType]:

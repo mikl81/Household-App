@@ -10,7 +10,7 @@ export type Dialog =
   | { kind: 'form'; id?: string; date?: DayKey; type?: ItemType }
   | { kind: 'upload' }
   | { kind: 'category'; name: string }
-  | { kind: 'settings' }
+  | { kind: 'settings'; at?: 'google' }
   | null;
 
 export interface Toast {

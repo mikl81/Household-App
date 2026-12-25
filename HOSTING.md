@@ -82,6 +82,58 @@ Tailscale admin console (or share just this machine with them).
   back on its own once Docker is running. Tailscale starts with Windows by default.
 - Windows Update restarts are fine: everything comes back after you sign in.
 
+## 7. Show Google Calendar events (optional)
+
+The app can show events from people's Google calendars. It only asks Google for
+permission to read. You register the app with Google once; then each person
+connects their own account in Settings.
+
+You need your `https://….ts.net` address from step 4. Google accepts only an
+exact match, so use it the same way everywhere, with no slash at the end.
+
+1. In the [Google Cloud console](https://console.cloud.google.com/projectcreate),
+   create a project, for example "Household app".
+2. Turn on the [Google Calendar API](https://console.cloud.google.com/apis/library/calendar-json.googleapis.com)
+   for that project.
+3. Open the [Google Auth Platform](https://console.cloud.google.com/auth/overview)
+   and fill in the app name and your email. For the audience, choose **External**.
+   (*Personal* also exists, but it lets in only the one account that created the
+   project, and can't be changed later.)
+4. Under **Audience**, press **Publish app**. If you leave it on *Testing*, Google
+   ends every connection after 7 days. If the button is greyed out, save the
+   **Branding** page first.
+5. Under **Clients**, create a client of type **Web application**. Under
+   **Authorized redirect URIs**, add your address followed by `/api/google/callback`:
+
+   ```
+   https://my-pc.tail1234.ts.net/api/google/callback
+   ```
+
+   Copy the client ID and secret straight away. Google shows the secret only once.
+6. Put all three in `.env` on the PC. Never commit them or paste them in a chat:
+
+   ```
+   HH_PUBLIC_URL=https://my-pc.tail1234.ts.net
+   HH_GOOGLE_CLIENT_ID=…
+   HH_GOOGLE_CLIENT_SECRET=…
+   ```
+7. Run `docker compose up -d`. Open the app at its `ts.net` address (not
+   `127.0.0.1`), then go to **Settings → Google Calendar → Connect my Google Calendar**.
+
+Google warns that it hasn't verified the app. That is expected for an app you
+registered yourself: choose to continue, and leave both permissions ticked. Then
+tick the calendars everyone at home should see.
+
+- `redirect_uri_mismatch`: the address in step 5 and `HH_PUBLIC_URL` differ. A
+  change at Google can take from five minutes to a few hours to work.
+- "Google didn't answer as expected": see `docker compose logs api`. Usually the
+  Calendar API from step 2 is off.
+- Connecting from the Home Screen app on an iPad may end in "You weren't signed in"
+  if the iPad opens Google's page in a separate browser. Connect from a browser on
+  the PC or phone instead; the events then show on every device.
+- Keep `HH_SECRET_KEY` the same. It protects the stored Google access, so after
+  changing it everyone has to connect again.
+
 ## Updating
 
 ```bash

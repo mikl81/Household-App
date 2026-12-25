@@ -8,6 +8,7 @@ import { ChoresPage } from './features/chores/ChoresPage';
 import { HomePage } from './features/home/HomePage';
 import { InstallHint } from './features/install/InstallHint';
 import { EventsPage } from './features/events/EventsPage';
+import { useGoogleReturn } from './features/google/useGoogleReturn';
 import { AddEmailPage } from './features/signin/AddEmailPage';
 import { SignInPage } from './features/signin/SignInPage';
 import { HouseholdProvider, useHousehold } from './state/household';
@@ -22,6 +23,7 @@ function Shell() {
   const Page = PAGES[route];
   const { day, today } = useUi();
   const { loaded, sync } = useHousehold();
+  useGoogleReturn();
   // Home is always about today, whatever day the other tabs are on.
   const ready = loaded(route === 'home' ? today : day);
   return (

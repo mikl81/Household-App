@@ -24,6 +24,18 @@ class Settings(BaseSettings):
     upload_dir: str = "./var/uploads"
     max_upload_bytes: int = 10 * 1024 * 1024
 
+    # Google Calendar (HOSTING.md step 7). Off until all three are set, and secret_key too.
+    google_client_id: str = ""
+    google_client_secret: str = ""
+    # The address people open the app at. Google sends them back here after they agree.
+    public_url: str = ""
+
+    @property
+    def google_ready(self) -> bool:
+        """The secret key encrypts the stored Google tokens, so it has to be a real one."""
+        real_key = self.secret_key not in ("", "change-me")
+        return real_key and bool(self.google_client_id and self.google_client_secret and self.public_url)
+
     @property
     def is_production(self) -> bool:
         return self.env == "production"

@@ -43,6 +43,9 @@ development only.
 | `budget_amounts` | A category's monthly amount from `from_month` on (empty = from the start), until a later row changes it |
 | `transactions` | Money in and out. Income has no category and is positive; `upload_id` marks rows from a statement picture |
 | `uploads` | A statement picture being read. The picture is deleted as soon as it has been read, and the found rows once they are added |
+| `google_accounts` | A Google account a member connected (its refresh token is encrypted with `HH_SECRET_KEY`) |
+| `google_calendars` | The calendars in it, and which ones the household sees |
+| `google_events` | A copy of the events in the shown calendars, one row per date of a repeating event |
 | `outbox_events`, `processed_events` | Worker plumbing for events between modules |
 
 Settings (light or dark, colour palette, Home Screen icon) stay on each device and are not stored.
@@ -64,6 +67,7 @@ app/
     _template/          copy this to start a new module
     calendar/           items and the people on them, repeats as a series
     budget/             categories, monthly amounts, transactions
+    google_calendar/    connected Google accounts, and the worker's read-only copy of their events
     uploads/            statement pictures -> rows to review -> transactions
   worker/
     settings.py         ARQ WorkerSettings: every module's jobs
@@ -82,7 +86,7 @@ name only.
 | Event | Publisher | Subscribers |
 |---|---|---|
 | HouseholdCreated | core | budget: adds the starter categories, before the request answers |
-| MemberRemoved | core | (live updates) |
+| MemberRemoved | core | google_calendar: disconnects their Google accounts |
 | TransactionsRecorded | budget | (live updates) |
 
 Every event also goes to the household's Redis channel for live updates.
@@ -99,7 +103,24 @@ All under `/api/h/{household_id}` unless noted.
 | Budget sheet and categories | `GET/POST budget/categories`, `PATCH budget/categories/{id}`, `GET budget/categories/{id}/usage`, `DELETE budget/categories/{id}?move_to=` |
 | Monthly amounts | `GET budget/amounts`, `PUT budget/categories/{id}/amounts`, `PUT budget/categories/{id}/plan` (undo) |
 | Transactions | `GET budget/transactions?start&end`, `POST budget/transactions` (one or many), `PATCH/DELETE budget/transactions/{id}` |
+| Settings: Google Calendar | `GET google`, `POST google/connect` (gives Google's page to go to), `GET /api/google/callback` (where Google sends people back), `PATCH google/calendars/{id}`, `POST google/sync`, `DELETE google/accounts/{id}` |
+| Google events on every screen | `GET google/events?start&end` (one row per day) |
 | Upload statement | `POST uploads`, `GET uploads/{id}`, `POST uploads/{id}/add`, `DELETE uploads/{id}` |
+
+## Google Calendar
+
+Setup is in [../HOSTING.md](../HOSTING.md), step 7; without it the feature is off. Access is read-only.
+
+- The worker copies last year, this year and next year from every shown calendar every five minutes, and
+  matches the copy to what Google sent. Google can't push changes, because the server isn't on the internet.
+- An account belongs to a member's id, never to a matching email address. Only its owner can change or disconnect it.
+- Calendars start hidden. Events marked private are stored as "Busy", and declined ones are left out.
+- An event in several shown calendars appears once, matched by its iCalendar id.
+
+Writing back later needs: the `calendar.events` scope in place of the read-only one in `client.py` (everyone
+connects again to agree to it), a choice of which calendar new events go to, and a link from an `items` row to its
+Google event so the copy doesn't show it twice. `google_events` already keeps Google's own event and calendar ids.
+For repeating events, decide between changing one date and changing them all.
 
 ## Main TODOs
 

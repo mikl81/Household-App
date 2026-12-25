@@ -44,7 +44,7 @@ export function DayDialog({ date }: { date: DayKey }) {
                   {i.title}
                   <small>
                     {reasonFor(attention, i.id) && <em>{reasonFor(attention, i.id)} · </em>}
-                    {[TYPES[i.type].name, i.time, i.type === 'bill' ? (i.amount != null ? money2(i.amount) : '') : i.who].filter(Boolean).join(' · ')}
+                    {[TYPES[i.type].name, i.time, i.type === 'bill' ? (i.amount != null ? money2(i.amount) : '') : i.google ? i.google.calendars.join(', ') : i.who].filter(Boolean).join(' · ')}
                   </small>
                 </span>
               </button>

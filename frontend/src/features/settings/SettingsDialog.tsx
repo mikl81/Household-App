@@ -6,6 +6,7 @@ import { isEmail, MIN_PASSWORD, useSession } from '../../state/session';
 import { Avatar } from '../../components/People';
 import { addDays, parseDay } from '../../lib/dates';
 import { useUi } from '../../state/ui';
+import { GoogleCalendars } from '../google/GoogleCalendars';
 import { AppIconPicker } from './AppIconPicker';
 import { PalettePicker } from './PalettePicker';
 
@@ -17,7 +18,8 @@ const THEMES: { id: Theme; label: string }[] = [
 
 const clock = (d: Date) => d.toLocaleTimeString('en-US', { hour: 'numeric', minute: '2-digit' });
 
-export function SettingsDialog() {
+/** `at` scrolls to one section when it opens. */
+export function SettingsDialog({ at }: { at?: 'google' }) {
   const { setDialog } = useUi();
   const { sync } = useHousehold();
   const { user, signOut } = useSession();
@@ -61,6 +63,8 @@ export function SettingsDialog() {
       </section>
 
       <Members />
+
+      <GoogleCalendars scrollTo={at === 'google'} />
 
       <section>
         <h3>Home Screen icon</h3>

@@ -49,6 +49,19 @@ export interface RemoteItem {
   people: { name: string }[];
 }
 
+/** One day of an event copied from Google Calendar. */
+export interface RemoteGoogleEvent {
+  id: string;
+  date: DayKey;
+  time: string | null;
+  title: string;
+  where: string;
+  notes: string;
+  color: string | null;
+  url: string;
+  calendars: string[];
+}
+
 const nameOf = (categories: RemoteCategory[], id: string | null) => categories.find((c) => c.id === id)?.name ?? '';
 
 export function toItem(r: RemoteItem, categories: RemoteCategory[]): Item {
@@ -61,6 +74,15 @@ export function toItem(r: RemoteItem, categories: RemoteCategory[]): Item {
   const who = [...(r.everyone ? ['Everyone'] : []), ...r.people.map((p) => p.name)].join(', ');
   return { ...base, time: from24(r.time ?? ''), who, picture: r.picture ?? undefined };
 }
+
+export const fromGoogle = ({ time, calendars, url, ...e }: RemoteGoogleEvent): Item => ({
+  ...e,
+  type: 'event',
+  time: from24(time ?? ''),
+  who: '',
+  done: false,
+  google: { calendars, url },
+});
 
 /** The backend's fields for the ones that changed. A field that is present but empty is cleared. */
 export function fromItem(c: Partial<Item>, categoryId: (name: string) => string | null): Partial<RemoteItem> {
