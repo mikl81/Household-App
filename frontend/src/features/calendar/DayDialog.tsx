@@ -2,7 +2,7 @@ import { TypeIcon } from '../../components/TypeIcon';
 import { isCheckable, TYPES } from '../../data/constants';
 import { itemsOn, sums, txOn } from '../../data/selectors';
 import { fmtDay, relDay, type DayKey } from '../../lib/dates';
-import { money2 } from '../../lib/money';
+import { billMoney, money2 } from '../../lib/money';
 import { useHousehold } from '../../state/household';
 import { useUi } from '../../state/ui';
 import { reasonFor, useAttention } from '../../state/useAttention';
@@ -44,7 +44,7 @@ export function DayDialog({ date }: { date: DayKey }) {
                   {i.title}
                   <small>
                     {reasonFor(attention, i.id) && <em>{reasonFor(attention, i.id)} · </em>}
-                    {[TYPES[i.type].name, i.time, i.type === 'bill' ? (i.amount != null ? money2(i.amount) : '') : i.google ? i.google.calendars.join(', ') : i.who].filter(Boolean).join(' · ')}
+                    {[TYPES[i.type].name, i.time, i.type === 'bill' ? billMoney(i.amount) : i.who].filter(Boolean).join(' · ')}
                   </small>
                 </span>
               </button>

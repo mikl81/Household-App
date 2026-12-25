@@ -2,12 +2,14 @@
 import datetime as dt
 import uuid
 
-from sqlalchemy import select
+from sqlalchemy import func, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core.models import Member
+from app.modules.budget.models import Category
+from app.modules.calendar.models import Item
 
-from .models import GoogleAccount, GoogleCalendar, GoogleEvent
+from .models import GoogleAccount, GoogleCalendar, GoogleImport
 
 
 async def list_accounts(db: AsyncSession, household_id: uuid.UUID) -> list[tuple[GoogleAccount, Member]]:
@@ -40,22 +42,40 @@ async def member_calendar(
     return await db.scalar(q)
 
 
-async def list_events(
-    db: AsyncSession, household_id: uuid.UUID, start: dt.date, end: dt.date
-) -> list[tuple[GoogleEvent, GoogleCalendar, str]]:
-    """Events that touch these days, each with its calendar and the name of the member who shares it."""
+async def import_counts(db: AsyncSession, household_id: uuid.UUID) -> dict[uuid.UUID, dict[str, int]]:
+    """How many items each calendar has brought in, by kind."""
     q = (
-        select(GoogleEvent, GoogleCalendar, Member.name)
-        .join(GoogleCalendar, GoogleCalendar.id == GoogleEvent.calendar_id)
-        .join(GoogleAccount, GoogleAccount.id == GoogleCalendar.account_id)
-        .join(Member, Member.id == GoogleAccount.member_id)
-        .where(
-            GoogleEvent.household_id == household_id,
-            GoogleEvent.starts_on <= end,
-            GoogleEvent.ends_on >= start,
-            GoogleCalendar.shown,
-            Member.removed_at.is_(None),
-        )
-        .order_by(GoogleEvent.starts_on, GoogleEvent.start_time, GoogleAccount.created_at, GoogleCalendar.name, GoogleEvent.id)
+        select(GoogleImport.calendar_id, Item.type, func.count())
+        .join(Item, Item.id == GoogleImport.item_id)
+        .where(GoogleImport.household_id == household_id, GoogleImport.calendar_id.is_not(None))
+        .group_by(GoogleImport.calendar_id, Item.type)
     )
-    return [tuple(row) for row in (await db.execute(q)).all()]
+    out: dict[uuid.UUID, dict[str, int]] = {}
+    for calendar_id, kind, n in (await db.execute(q)).all():
+        out.setdefault(calendar_id, {})[kind.value] = n
+    return out
+
+
+async def imports(db: AsyncSession, household_id: uuid.UUID) -> list[tuple[GoogleImport, Item | None]]:
+    q = (
+        select(GoogleImport, Item)
+        .outerjoin(Item, Item.id == GoogleImport.item_id)
+        .where(GoogleImport.household_id == household_id)
+    )
+    return [(link, item) for link, item in (await db.execute(q)).all()]
+
+
+async def items_between(db: AsyncSession, household_id: uuid.UUID, start: dt.date, end: dt.date) -> list[Item]:
+    q = select(Item).where(Item.household_id == household_id, Item.date >= start, Item.date < end)
+    return list(await db.scalars(q))
+
+
+async def members(db: AsyncSession, household_id: uuid.UUID) -> list[Member]:
+    q = select(Member).where(Member.household_id == household_id, Member.removed_at.is_(None))
+    return list(await db.scalars(q.order_by(Member.sort_order, Member.created_at)))
+
+
+async def categories(db: AsyncSession, household_id: uuid.UUID) -> dict[str, uuid.UUID]:
+    """The budget categories by name, in small letters."""
+    q = select(Category.name, Category.id).where(Category.household_id == household_id)
+    return {name.lower(): id for name, id in (await db.execute(q)).all()}

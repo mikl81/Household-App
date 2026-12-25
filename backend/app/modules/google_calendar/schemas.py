@@ -9,6 +9,8 @@ class CalendarOut(BaseModel):
     name: str
     color: str | None
     shown: bool
+    # How many items it has brought in, by kind: {"event": 12, "chore": 3}.
+    imported: dict[str, int]
 
 
 class AccountOut(BaseModel):
@@ -37,17 +39,5 @@ class ConnectOut(BaseModel):
 
 class CalendarPatch(BaseModel):
     shown: bool
-
-
-class EventOut(BaseModel):
-    """One day of an event, so an event over three days comes as three. Only the first has its time."""
-
-    id: str
-    date: dt.date
-    time: dt.time | None
-    title: str
-    where: str
-    notes: str
-    color: str | None
-    url: str
-    calendars: list[str]
+    remove: bool = False
+    """With shown off: also delete what it brought in, apart from items someone changed or ticked off."""

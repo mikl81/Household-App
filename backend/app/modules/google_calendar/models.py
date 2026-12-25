@@ -1,11 +1,11 @@
-"""Google tables: a member's connected account, its calendars, and a copy of the shown events."""
+"""Google tables: a member's connected account, its calendars, and what was imported from them."""
 import datetime as dt
 import uuid
 
-from sqlalchemy import Boolean, Date, DateTime, ForeignKey, Index, String, Text, Time, Uuid
+from sqlalchemy import Boolean, Date, DateTime, ForeignKey, Index, String, Text, Uuid
 from sqlalchemy.orm import Mapped, mapped_column, relationship
 
-from app.core.db import Base, HouseholdScoped, IdMixin, TimestampMixin
+from app.core.db import Base, HouseholdScoped, IdMixin, JSONType, TimestampMixin
 
 
 class GoogleAccount(IdMixin, HouseholdScoped, TimestampMixin, Base):
@@ -27,7 +27,7 @@ class GoogleAccount(IdMixin, HouseholdScoped, TimestampMixin, Base):
 
 
 class GoogleCalendar(IdMixin, Base):
-    """One calendar in a connected account. Only shown ones have their events copied."""
+    """One calendar in a connected account. Only shown (ticked) ones are imported."""
 
     __tablename__ = "google_calendars"
     __table_args__ = (Index("uq_google_calendars_account_id_google_id", "account_id", "google_id", unique=True),)
@@ -39,23 +39,24 @@ class GoogleCalendar(IdMixin, Base):
     shown: Mapped[bool] = mapped_column(Boolean, default=False)
 
 
-class GoogleEvent(IdMixin, HouseholdScoped, Base):
-    """A copy of one event, or of one date of a repeating event. Days and times are in the household's time zone."""
+class GoogleImport(IdMixin, HouseholdScoped, Base):
+    """Remembers which item a Google entry became, so importing again updates it and never adds it twice.
 
-    __tablename__ = "google_events"
-    __table_args__ = (
-        Index("uq_google_events_calendar_id_google_id", "calendar_id", "google_id", unique=True),
-        Index("ix_google_events_household_id_starts_on", "household_id", "starts_on"),
+    A row outlives what it points at. Without an item, someone deleted it here and it must not come back.
+    Without a calendar, nothing updates the item any more, until the same entry turns up in a calendar again.
+    """
+
+    __tablename__ = "google_imports"
+    __table_args__ = (Index("uq_google_imports_household_id_key", "household_id", "key", unique=True),)
+    # A hash of what identifies the entry in every guest's calendar, and the day of it this row is for.
+    key: Mapped[str] = mapped_column(String(64))
+    calendar_id: Mapped[uuid.UUID | None] = mapped_column(
+        Uuid, ForeignKey("google_calendars.id", ondelete="SET NULL"), nullable=True, index=True
     )
-    calendar_id: Mapped[uuid.UUID] = mapped_column(Uuid, ForeignKey("google_calendars.id", ondelete="CASCADE"))
-    google_id: Mapped[str] = mapped_column(String(1024))
-    # The same for every guest's copy of an event, so one event in two people's calendars shows once.
-    ical_uid: Mapped[str] = mapped_column(String(1024))
-    starts_on: Mapped[dt.date] = mapped_column(Date)
-    ends_on: Mapped[dt.date] = mapped_column(Date)  # last day it covers, inclusive
-    start_time: Mapped[dt.time | None] = mapped_column(Time, nullable=True)  # empty = all day
-    end_time: Mapped[dt.time | None] = mapped_column(Time, nullable=True)
-    title: Mapped[str] = mapped_column(String(200))
-    where: Mapped[str] = mapped_column(String(255), default="")
-    notes: Mapped[str] = mapped_column(Text, default="")
-    url: Mapped[str] = mapped_column(Text, default="")
+    # Items belong to the calendar module; the FK is by table name only.
+    item_id: Mapped[uuid.UUID | None] = mapped_column(
+        Uuid, ForeignKey("items.id", ondelete="SET NULL"), nullable=True, index=True
+    )
+    on_date: Mapped[dt.date] = mapped_column(Date)  # its day in Google
+    # What the import last put in the item. Anything that differs now was changed by someone in the app.
+    saved: Mapped[dict] = mapped_column(JSONType)

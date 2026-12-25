@@ -3,7 +3,7 @@ import { isCheckable, itemColor } from '../../data/constants';
 import { billsToCome, budgetsIn, byDateTime, householdPeople, isFor, OVERDUE_BILL_DAYS, OVERDUE_CHORE_DAYS, spentByCategory } from '../../data/selectors';
 import type { Item } from '../../data/types';
 import { addDays, hm, monthKey, parseDay, relDay, shortDay, to24 } from '../../lib/dates';
-import { money } from '../../lib/money';
+import { billMoney, money } from '../../lib/money';
 import { STALE_MS, useHousehold } from '../../state/household';
 import { useUi } from '../../state/ui';
 import { useSetDone } from '../../state/useSetDone';
@@ -337,9 +337,9 @@ export function HomePage() {
             <ul className="dchecks">
               {bills.slice(0, 4).map((b) => (
                 <li key={b.id} className={b.date <= addDays(today, 1) ? 'soon' : ''}>
-                  <label className="mcheck"><input type="checkbox" checked={b.done} onChange={(e) => setDone(b.id, e.target.checked)} aria-label={`Paid: ${b.title}, ${money(b.amount ?? 0)}`} /></label>
+                  <label className="mcheck"><input type="checkbox" checked={b.done} onChange={(e) => setDone(b.id, e.target.checked)} aria-label={`Paid: ${b.title}, ${billMoney(b.amount, money)}`} /></label>
                   <button onClick={open(b.id)}>
-                    <b>{b.title} · {money(b.amount ?? 0)}</b>
+                    <b>{b.title} · {billMoney(b.amount, money)}</b>
                     <span>{billWhen(b)}</span>
                   </button>
                 </li>

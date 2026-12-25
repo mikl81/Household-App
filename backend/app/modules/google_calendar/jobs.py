@@ -1,4 +1,4 @@
-"""Google Calendar worker job: copy every connected account's calendars every five minutes."""
+"""Google Calendar worker job: import every connected account's calendars every five minutes."""
 import logging
 
 from arq.cron import cron
@@ -24,7 +24,7 @@ async def sync_google_calendars(ctx) -> int:
             async with SessionLocal() as db:
                 done += await service.sync_account(db, account_id)
         except Exception:  # noqa: BLE001 - one account's trouble mustn't stop the others
-            log.exception("Copying Google account %s failed", account_id)
+            log.exception("Importing Google account %s failed", account_id)
     return done
 
 

@@ -2,8 +2,9 @@ import { ChoreIcon, pictureOf } from '../../components/ChoreIcon';
 import { Avatar } from '../../components/People';
 import { Glyph, statusOf } from '../../components/Status';
 import { TypeIcon } from '../../components/TypeIcon';
-import { isCheckable, TYPES } from '../../data/constants';
+import { isCheckable, TYPE_ORDER, TYPES } from '../../data/constants';
 import { splitWho } from '../../data/selectors';
+import type { Item } from '../../data/types';
 import { hm, parseDay, relDay, shortDay } from '../../lib/dates';
 import { money2 } from '../../lib/money';
 import { useHousehold } from '../../state/household';
@@ -18,6 +19,36 @@ function CloseX() {
         <path d="M6 6l12 12M18 6 6 18" />
       </svg>
     </button>
+  );
+}
+
+/** For an imported item: which kind it was sorted into, and a quick way to correct it. */
+function Kind({ item }: { item: Item }) {
+  const { updateItem } = useHousehold();
+  const { setDialog } = useUi();
+  return (
+    <details className="kind">
+      <summary>From Google Calendar, sorted as {item.type === 'event' ? 'an event' : item.type === 'errand' ? 'an errand' : `a ${item.type}`}. Change it</summary>
+      <fieldset className="typepick">
+        <legend className="sr-only">What is it?</legend>
+        {TYPE_ORDER.map((t) => (
+          <label key={t} style={{ ['--k' as string]: TYPES[t].color }}>
+            <input
+              type="radio"
+              name="kind"
+              checked={item.type === t}
+              onChange={async () => {
+                // A new bill usually needs an amount next, so the form follows.
+                if ((await updateItem(item.id, { type: t })) && t === 'bill') setDialog({ kind: 'form', id: item.id });
+              }}
+            />
+            <TypeIcon type={t} size={20} />
+            {t === 'bill' ? 'Bill' : TYPES[t].name}
+          </label>
+        ))}
+      </fieldset>
+      <p className="note">Others from Google with the same title follow within a few minutes.</p>
+    </details>
   );
 }
 
@@ -59,7 +90,6 @@ export function ItemDialog({ id }: { id: string }) {
       ['Category', bill ? (i.category ?? '') : ''],
       ['Where', bill ? '' : i.where],
       ['Notes', i.notes],
-      ['Calendar', i.google ? `${i.google.calendars.join(', ')} (Google)` : ''],
     ] as [string, string][]
   ).filter((r) => r[1]);
 
@@ -80,7 +110,11 @@ export function ItemDialog({ id }: { id: string }) {
           <Glyph g={status.glyph} />
           {status.text}
         </span>
-        {bill && i.amount != null && <span className="iamount">{money2(i.amount)}</span>}
+        {bill && (i.amount != null ? (
+          <span className="iamount">{money2(i.amount)}</span>
+        ) : (
+          <button onClick={() => setDialog({ kind: 'form', id: i.id })}>Add the amount</button>
+        ))}
       </div>
 
       {people.length > 0 && (
@@ -113,8 +147,7 @@ export function ItemDialog({ id }: { id: string }) {
       )}
 
       <div className="row iactions">
-        {!i.google && <button onClick={() => setDialog({ kind: 'form', id: i.id })}>Edit</button>}
-        {i.google?.url && <a className="button" href={i.google.url} target="_blank" rel="noreferrer">Open in Google Calendar</a>}
+        <button onClick={() => setDialog({ kind: 'form', id: i.id })}>Edit</button>
         <button onClick={() => setDialog({ kind: 'day', date: i.date })}>Whole day, {shortDay(i.date).split(',')[0]}</button>
         {checkable && i.done && (
           <button className="ghost undo" onClick={() => setDone(i.id, false)}>
@@ -122,7 +155,7 @@ export function ItemDialog({ id }: { id: string }) {
           </button>
         )}
       </div>
-      {i.google && <p className="note">This comes from Google Calendar, so change it there. The app picks up changes within about ten minutes.</p>}
+      {i.source && <Kind key={i.id} item={i} />}
       {bill && !i.done && <p className="note">Marking a bill paid doesn't add spending. Its payment shows up when you upload a statement or add it in Budget.</p>}
     </div>
   );

@@ -15,13 +15,13 @@ export interface Item {
   /** A colour picked on the wheel, or null for the type's colour. */
   color: string | null;
   done: boolean;
-  /** Bills only: amount due in cents and budget category. */
+  /** Bills only: amount due in cents and budget category. An imported bill may still be waiting for either. */
   amount?: number;
   category?: Category;
   /** Chores only: a picture chosen by hand; otherwise it is guessed from the title. */
   picture?: ChorePicture;
-  /** From Google Calendar, so it can't be changed here: the calendars it is in, and its page at Google ("" when private). */
-  google?: { calendars: string[]; url: string };
+  /** Set when it was imported from Google Calendar. It is the household's own from then on. */
+  source?: 'google';
 }
 
 export type ChorePicture = 'clean' | 'trash' | 'laundry' | 'dishes' | 'plants' | 'vacuum' | 'bathroom' | 'pet' | 'bed' | 'cooking';

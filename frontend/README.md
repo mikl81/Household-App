@@ -46,7 +46,7 @@ src/
 - `state/session.tsx` asks `/api/auth/me` who is signed in when the app opens. Nothing about the person is kept on the device.
 - `state/household.tsx` is the one place data changes. Edits show at once and are taken back, with a message, if the server refuses them. New things appear once the server has saved them, so a form stays open if saving fails. All calls go through one queue, so a refresh can't undo a change halfway.
 - Items and transactions are fetched a calendar year at a time, as you move around. Everything is fetched again every 5 minutes, when the app comes back to the front, and when the device comes back online.
-- Events from Google Calendar come from `google/events` and join `items` as events with a `google` field. They are read-only: the pop-up links to Google instead of offering Edit.
+- Items imported from Google Calendar are ordinary items with `source: 'google'`. The pop-up offers a quick way to change their kind, and their bills can be without an amount (`billMoney()` in `lib/money.ts`).
 - Budgets are stored by the month each amount starts in (`BudgetPlan` in `data/types.ts`), so a change never alters earlier months; read one month with `budgetsIn()`. `useAttention()` works out the count on each tab from the same data.
 
 ## Installing on iPad (PWA)

@@ -37,15 +37,15 @@ development only.
 | `households` | One family, and the time zone that decides what "today" is |
 | `members` | The people in it. They sign in with email and password, and an email is unique across the whole server; `email` is empty for people who don't sign in. Accounts from before 0003 sign in by name until the app has asked for their email. Removing someone sets `removed_at` so their name stays on old items |
 | `sessions` | Who is signed in on a device (hash of the cookie) |
-| `items` | Everything on a day: events, tasks, errands, chores and bills. Repeats are one row per date sharing `series_id`. Bills need `amount_cents` and `category_id`; only chores have a `picture`. `done` is the tick (paid, for a bill) |
+| `items` | Everything on a day: events, tasks, errands, chores and bills. Repeats are one row per date sharing `series_id`. Bills need `amount_cents` and `category_id` (imported ones can wait for them); only chores have a `picture`. `done` is the tick (paid, for a bill) |
 | `item_people` | The Who on an item: a member, or any name as written |
 | `categories` | Budget categories, in the household's order. "Income" is a fixed choice, not a row |
 | `budget_amounts` | A category's monthly amount from `from_month` on (empty = from the start), until a later row changes it |
 | `transactions` | Money in and out. Income has no category and is positive; `upload_id` marks rows from a statement picture |
 | `uploads` | A statement picture being read. The picture is deleted as soon as it has been read, and the found rows once they are added |
 | `google_accounts` | A Google account a member connected (its refresh token is encrypted with `HH_SECRET_KEY`) |
-| `google_calendars` | The calendars in it, and which ones the household sees |
-| `google_events` | A copy of the events in the shown calendars, one row per date of a repeating event |
+| `google_calendars` | The calendars in it, and which ones are imported |
+| `google_imports` | Which item each Google entry became and what was last put in it, so importing again never adds it twice or undoes an edit |
 | `outbox_events`, `processed_events` | Worker plumbing for events between modules |
 
 Settings (light or dark, colour palette, Home Screen icon) stay on each device and are not stored.
@@ -67,7 +67,7 @@ app/
     _template/          copy this to start a new module
     calendar/           items and the people on them, repeats as a series
     budget/             categories, monthly amounts, transactions
-    google_calendar/    connected Google accounts, and the worker's read-only copy of their events
+    google_calendar/    connected Google accounts, and the import that turns their entries into items
     uploads/            statement pictures -> rows to review -> transactions
   worker/
     settings.py         ARQ WorkerSettings: every module's jobs
@@ -76,8 +76,8 @@ app/
 
 Every module has the same files: `models`, `schemas`, `repository` (always filters
 on `household_id`), `service`, `router`, `subscribers` and `jobs`. Modules
-talk through events and don't import each other, with one exception: uploads calls the
-budget's service to add the kept rows, so they and the upload are saved together or not at all. Where one table points at another
+talk through events and don't import each other, with two exceptions: uploads calls the
+budget's service to add the kept rows, so they and the upload are saved together or not at all. The Google import writes `items` itself, for the same reason. Where one table points at another
 module's (a bill's category, a transaction's upload) the foreign key is by table
 name only.
 
@@ -103,24 +103,32 @@ All under `/api/h/{household_id}` unless noted.
 | Budget sheet and categories | `GET/POST budget/categories`, `PATCH budget/categories/{id}`, `GET budget/categories/{id}/usage`, `DELETE budget/categories/{id}?move_to=` |
 | Monthly amounts | `GET budget/amounts`, `PUT budget/categories/{id}/amounts`, `PUT budget/categories/{id}/plan` (undo) |
 | Transactions | `GET budget/transactions?start&end`, `POST budget/transactions` (one or many), `PATCH/DELETE budget/transactions/{id}` |
-| Settings: Google Calendar | `GET google`, `POST google/connect` (gives Google's page to go to), `GET /api/google/callback` (where Google sends people back), `PATCH google/calendars/{id}`, `POST google/sync`, `DELETE google/accounts/{id}` |
-| Google events on every screen | `GET google/events?start&end` (one row per day) |
+| Settings: Google Calendar | `GET google`, `POST google/connect` (gives Google's page to go to), `GET /api/google/callback` (where Google sends people back), `PATCH google/calendars/{id}` (`shown`, `remove`), `POST google/sync`, `DELETE google/accounts/{id}?remove=` |
 | Upload statement | `POST uploads`, `GET uploads/{id}`, `POST uploads/{id}/add`, `DELETE uploads/{id}` |
 
 ## Google Calendar
 
-Setup is in [../HOSTING.md](../HOSTING.md), step 7; without it the feature is off. Access is read-only.
+Setup is in [../HOSTING.md](../HOSTING.md), step 7; without it the feature is off. Google is only ever read.
 
-- The worker copies last year, this year and next year from every shown calendar every five minutes, and
-  matches the copy to what Google sent. Google can't push changes, because the server isn't on the internet.
+Every five minutes the worker reads last year, this year and next year from every ticked calendar and saves each
+entry as an ordinary item (`importing.py`). Google can't push changes, because the server isn't on the internet.
+
+- **Kinds** come from the words in the title (`sorting.py`; no outside service). In order: a kind written in front
+  ("Chore: dishes"), a calendar named after a kind ("Chores"), other guests (an event), then the word rules. Anything
+  else is an event. When someone changes an item's kind, other imported items with the same title follow.
+- **Bills** take their amount from a "$" in the title or notes, and their category from the title. Without them the bill
+  waits; filling one in fills in the others with the same title that have none.
+- **Who** is anyone in the household named in the title, or else the owner when it is their main calendar.
+- **Later changes in Google** update only the fields nobody has changed in the app. An entry deleted in Google takes its item
+  with it unless someone changed or ticked it. An item deleted in the app doesn't come back.
+- **No duplicates**: the same entry in two calendars, or a hand-written item with the same title and day, is one item.
+- An entry over several days is one item a day, up to 31; a longer one is a single item on its first day. Private entries only
+  say "Busy", declined ones are left out, and things already past when first imported count as done.
 - An account belongs to a member's id, never to a matching email address. Only its owner can change or disconnect it.
-- Calendars start hidden. Events marked private are stored as "Busy", and declined ones are left out.
-- An event in several shown calendars appears once, matched by its iCalendar id.
 
-Writing back later needs: the `calendar.events` scope in place of the read-only one in `client.py` (everyone
-connects again to agree to it), a choice of which calendar new events go to, and a link from an `items` row to its
-Google event so the copy doesn't show it twice. `google_events` already keeps Google's own event and calendar ids.
-For repeating events, decide between changing one date and changing them all.
+Writing back later needs: the `calendar.events` scope in place of the read-only one in `client.py` (everyone connects again to
+agree to it), Google's own event id on `google_imports` (now only a hash of it is kept), and a choice of which calendar new items
+go to. For repeating entries, decide between changing one date and changing them all.
 
 ## Main TODOs
 

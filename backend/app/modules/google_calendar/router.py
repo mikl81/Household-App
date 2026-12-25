@@ -1,5 +1,4 @@
-"""Google routes: connect an account, choose its calendars, and read the copied events."""
-import datetime as dt
+"""Google routes: connect an account, choose its calendars, and import them."""
 import logging
 import uuid
 
@@ -13,7 +12,7 @@ from app.core.deps import Caller, current_member, current_session, require_membe
 from app.core.models import Session
 
 from . import client, repository, service
-from .schemas import CalendarPatch, ConnectOut, EventOut, StatusOut
+from .schemas import CalendarPatch, ConnectOut, StatusOut
 
 log = logging.getLogger(__name__)
 router = APIRouter(tags=["google calendar"])
@@ -68,33 +67,26 @@ async def show_calendar(
     caller: Caller = Depends(anyone),
     db: AsyncSession = Depends(get_db),
 ):
-    """Show one of your calendars to the household, or stop."""
-    await service.show(db, caller, calendar_id, body.shown)
+    """Import one of your calendars into the household's, or stop."""
+    await service.show(db, caller, calendar_id, body.shown, body.remove)
     return await service.overview(db, caller)
 
 
 @router.post(BASE + "/sync", response_model=StatusOut)
 async def sync(caller: Caller = Depends(anyone), db: AsyncSession = Depends(get_db)):
-    """Copy your calendars now instead of at the worker's next round."""
+    """Import your calendars now instead of at the worker's next round."""
     await service.sync_member(db, caller)
     return await service.overview(db, caller)
 
 
 @router.delete(BASE + "/accounts/{account_id}", status_code=204)
-async def disconnect(account_id: uuid.UUID, caller: Caller = Depends(anyone), db: AsyncSession = Depends(get_db)):
-    for account in await repository.member_accounts(db, caller.household_id, caller.member_id):
-        if account.id == account_id:
-            return await service.disconnect(db, account)
-    raise HTTPException(status.HTTP_404_NOT_FOUND, "Account not found")
-
-
-@router.get(BASE + "/events", response_model=list[EventOut])
-async def list_events(
-    start: dt.date = Query(description="First day, inclusive"),
-    end: dt.date = Query(description="Last day, inclusive"),
+async def disconnect(
+    account_id: uuid.UUID,
+    remove: bool = Query(False, description="Also delete what it brought in and nobody has changed"),
     caller: Caller = Depends(anyone),
     db: AsyncSession = Depends(get_db),
 ):
-    if (end - start).days > 400:
-        raise HTTPException(422, "Ask for at most about a year at a time")
-    return await service.events(db, caller.household_id, start, end)
+    for account in await repository.member_accounts(db, caller.household_id, caller.member_id):
+        if account.id == account_id:
+            return await service.disconnect(db, account, remove)
+    raise HTTPException(status.HTTP_404_NOT_FOUND, "Account not found")

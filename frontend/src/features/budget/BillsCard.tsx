@@ -2,7 +2,7 @@ import { StatusPill, statusOf } from '../../components/Status';
 import { billsToCome, byDateTime, OVERDUE_BILL_DAYS } from '../../data/selectors';
 import type { Item } from '../../data/types';
 import { addDays, hm, shortDay } from '../../lib/dates';
-import { money2 } from '../../lib/money';
+import { billMoney } from '../../lib/money';
 import { useHousehold } from '../../state/household';
 import { useUi } from '../../state/ui';
 import { reasonFor, useAttention } from '../../state/useAttention';
@@ -33,11 +33,11 @@ export function BillsCard() {
           {shown.map((b) => (
             <li key={b.id} ref={keepFocus} className={b.done ? 'done' : ''}>
               <label className="mcheck">
-                <input type="checkbox" checked={b.done} onChange={(e) => tick(b.id, e.target.checked)} aria-label={`Paid: ${b.title}, ${money2(b.amount ?? 0)}, ${shortDay(b.date)}`} />
+                <input type="checkbox" checked={b.done} onChange={(e) => tick(b.id, e.target.checked)} aria-label={`Paid: ${b.title}, ${billMoney(b.amount)}, ${shortDay(b.date)}`} />
               </label>
               <button onClick={() => setDialog({ kind: 'item', id: b.id })}>
                 <b>{b.title}</b>
-                <strong>{money2(b.amount ?? 0)}</strong>
+                <strong>{billMoney(b.amount)}</strong>
                 <small>{[shortDay(b.date), b.category].filter(Boolean).join(' · ')}</small>
                 {looksPaid(b) && reasonFor(attention, b.id) ? (
                   // Still in the tab's count until it is ticked, so it says so.
