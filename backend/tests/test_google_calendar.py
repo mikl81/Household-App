@@ -347,7 +347,9 @@ def test_sorting(title, kind):
 
 def test_sorting_by_calendar_and_guests():
     assert sorting.sort("Anything", calendar="Chores").value == "chore"
-    assert sorting.sort("Clean garage", guests=True).value == "event"
+    assert sorting.sort("Pay rent", guests=True).value == "bill"
+    assert sorting.sort("Pick up groceries", guests=True).value == "errand"
+    assert sorting.sort("Call about the budget", guests=True).value == "event"
 
 
 async def test_reconnecting_after_google_ends_access(owner, fake):

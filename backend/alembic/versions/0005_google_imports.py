@@ -32,6 +32,8 @@ def _check(rule: str) -> None:
 def upgrade() -> None:
     op.drop_table('google_events')
     op.add_column('items', sa.Column('source', sa.String(length=20), nullable=True))
+    # The old check let half a bill sit on other kinds. The app never saved one, but one would stop the update.
+    op.execute("UPDATE items SET amount_cents = NULL, category_id = NULL WHERE type <> 'bill'")
     _check(NEW_CHECK)
     op.create_table('google_imports',
     sa.Column('key', sa.String(length=64), nullable=False),

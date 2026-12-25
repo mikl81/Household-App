@@ -114,7 +114,7 @@ Every five minutes the worker reads last year, this year and next year from ever
 entry as an ordinary item (`importing.py`). Google can't push changes, because the server isn't on the internet.
 
 - **Kinds** come from the words in the title (`sorting.py`; no outside service). In order: a kind written in front
-  ("Chore: dishes"), a calendar named after a kind ("Chores"), other guests (an event), then the word rules. Anything
+  ("Chore: dishes"), a calendar named after a kind ("Chores"), other guests (an event, unless the title opens with a plain bill, errand or chore, like "Pay rent"), then the word rules. Anything
   else is an event. When someone changes an item's kind, other imported items with the same title follow.
 - **Bills** take their amount from a "$" in the title or notes, and their category from the title. Without them the bill
   waits; filling one in fills in the others with the same title that have none.

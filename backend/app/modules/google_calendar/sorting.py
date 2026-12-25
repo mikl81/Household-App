@@ -64,6 +64,7 @@ RULES: list[tuple[re.Pattern, ItemType]] = [
     ), R),
     (_any("due", "deadline", "to-?do", "reminder", "homework", "paperwork"), T),
 ]
+PLAIN = RULES[:3]  # titles that open with paying, fetching or cleaning
 
 
 def label(title: str) -> tuple[ItemType | None, str]:
@@ -77,9 +78,10 @@ def sort(title: str, calendar: str = "", guests: bool = False) -> ItemType:
     """The kind for a title (without its label), the name of the calendar it is in, and whether others are invited."""
     if by_calendar := NAMES.get(calendar.strip().lower()):
         return by_calendar
-    if guests:
-        return E
     title = title.strip()
+    if guests:
+        # People in a household invite each other to "Pay rent" too, but most entries with guests are get-togethers.
+        return next((kind for pattern, kind in PLAIN if pattern.search(title)), E)
     fallback = B if amount_cents(title) else E  # "Netflix $15.99"
     return next((kind for pattern, kind in RULES if pattern.search(title)), fallback)
 
