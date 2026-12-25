@@ -19,6 +19,7 @@
 - Amounts: integer cents, money out negative. `cents = -round(Decimal(str(amount)) * 100)`.
 - Every query filters on `household_id`. Another household's ids answer 404.
 - The migration takes the next number after main's head at merge time (PR 22 is 0006; the Income kind may take 0007).
+- Agreed with the Income kind (its own thread): received income is an ordinary `transactions` row that the calendar item points at, so linking updates that row in place and never replaces it. Unticking a paycheck must not delete a row whose `source` is `"bank"`; if the Income kind merges first, task 5 adds that check and a test for it.
 - Backend check: `pytest` in `backend/`. Frontend check: `npm run build` in `frontend/` (it has no unit tests).
 - Merge as two PRs: tasks 1 to 4, then 5 to 8.
 
