@@ -87,6 +87,7 @@ class TransactionOut(BaseModel):
     is_income: bool
     amount_cents: int
     upload_id: uuid.UUID | None
+    source: str | None
 
 
 class ImportBudgetRow(BaseModel):

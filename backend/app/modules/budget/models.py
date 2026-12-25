@@ -64,3 +64,4 @@ class Transaction(IdMixin, HouseholdScoped, TimestampMixin, Base):
     upload_id: Mapped[uuid.UUID | None] = mapped_column(
         Uuid, ForeignKey("uploads.id", ondelete="SET NULL"), nullable=True, index=True
     )
+    source: Mapped[str | None] = mapped_column(String(20), nullable=True)  # "bank" once a bank reported it

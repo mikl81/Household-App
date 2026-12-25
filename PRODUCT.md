@@ -27,7 +27,7 @@ Success means the household uses it in place of a separate calendar, budget spre
 Three things matter equally, and a calendar, a budget app and a chore chart used side by side can't offer them together:
 
 1. **One view of a day:** each day's money (income, spending, bills due) sits next to its events and chores on the same calendar.
-2. **Private and self-hosted:** the household's data, including its finances, stays on its own PC. Tailscale makes it reachable, and nothing is open to the public internet.
+2. **Private and self-hosted:** the household's data, including its finances, stays on its own PC. Tailscale makes it reachable, and nothing is open to the public internet. The exception is a choice: someone who connects a bank lets Plaid see that bank's transactions.
 3. **Shared accountability:** chores and errands are assigned to people, and progress is visible to the whole household.
 
 ## Operating Context
@@ -44,6 +44,7 @@ Three things matter equally, and a calendar, a budget app and a chore chart used
 - Item types: event, task, errand, chore and bill due. Items can be added, edited, coloured, deleted and checked off (tasks, errands and chores), and each opens in a detail pop-up.
 - Events page (what's coming up), Chores page (progress by person, check-offs), and Budget page (spreadsheet-style editable tables, spending-by-category pie chart, daily spending heat map, upcoming bills).
 - Import from Google Calendar: each person can connect their account and tick calendars. Their entries are sorted into the five item types and saved in the app, where they work like any other item. Nothing is written to Google. Off until it is set up (`HOSTING.md` step 7).
+- Bank transactions through Plaid: each person can connect their banks in Settings, and the app reads new transactions every hour. They are collected but not yet added to the Budget. Off until it is set up (`HOSTING.md` step 8).
 - Statement upload, which is still simulated in the front end.
 - Spreadsheet import: an Excel or CSV template to download, fill in and upload, which updates monthly amounts and adds transactions after a check.
 - A count on each tab of what needs attention there: late or missed chores, tasks and errands, bills due or past due, a month over budget, and events about to start. The Calendar lists what its count is made of and marks the same items in red.

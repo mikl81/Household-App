@@ -1,0 +1,174 @@
+import { useCallback, useEffect, useRef, useState } from 'react';
+import { isHere } from '../../lib/address';
+import { api, ApiError } from '../../lib/api';
+import { useHousehold } from '../../state/household';
+import { connectBank, type Bank, type BankStatus, type Start } from './plaidLink';
+
+const STARTS: { id: Start; label: string }[] = [
+  { id: 'today', label: 'Today' },
+  { id: 'month', label: 'Start of this month' },
+  { id: '90days', label: 'The last 90 days' },
+];
+/** Plaid takes a little while to fetch a new bank's first transactions. */
+const FIRST_CHECKS_MS = [3000, 7000, 15000, 30000];
+
+const clock = (iso: string) => new Date(iso).toLocaleString('en-US', { weekday: 'short', hour: 'numeric', minute: '2-digit' });
+const message = (e: unknown) => (e instanceof ApiError ? e.message : 'Something went wrong. Try again.');
+
+function state(b: Bank) {
+  if (b.needs_reconnect) return `${b.institution} wants you to sign in again.`;
+  return b.synced_at ? `Checked ${clock(b.synced_at)}` : 'Waiting for its first transactions…';
+}
+
+/** Settings: connect a bank through Plaid, and see when each was last checked. */
+export function BankAccounts({ scrollTo }: { scrollTo: boolean }) {
+  const { base } = useHousehold();
+  const [status, setStatus] = useState<BankStatus | null>(null);
+  const [start, setStart] = useState<Start>('month');
+  /** The bank about to be disconnected, while asking whether to. */
+  const [stopping, setStopping] = useState<string | null>(null);
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState('');
+  const open = useRef(true);
+
+  useEffect(() => {
+    open.current = true;
+    api<BankStatus>('GET', `${base}/bank`)
+      .then((s) => open.current && setStatus(s))
+      .catch((e) => open.current && setError(message(e)));
+    return () => {
+      open.current = false;
+    };
+  }, [base]);
+
+  // Once it has its full height, so all of it comes into view.
+  const section = useRef<HTMLElement>(null);
+  const loaded = !!status;
+  useEffect(() => {
+    if (scrollTo && loaded) section.current?.scrollIntoView({ block: 'start' });
+  }, [scrollTo, loaded]);
+
+  // Asks a few times for a new bank's first transactions, then leaves it to the hourly check.
+  const waiting = status?.connections.some((c) => !c.synced_at && !c.needs_reconnect) ?? false;
+  const [tries, setTries] = useState(0);
+  const checkQuietly = useCallback(async () => {
+    try {
+      const s = await api<BankStatus>('POST', `${base}/bank/sync`);
+      if (open.current) setStatus(s);
+    } catch {
+      // Nobody asked for this one, and the hourly check comes round anyway.
+    }
+    if (open.current) setTries((n) => n + 1);
+  }, [base]);
+  useEffect(() => {
+    if (!waiting) return setTries(0);
+    if (tries >= FIRST_CHECKS_MS.length) return;
+    const t = setTimeout(() => void checkQuietly(), FIRST_CHECKS_MS[tries]);
+    return () => clearTimeout(t);
+  }, [waiting, tries, checkQuietly]);
+
+  const run = async (work: () => Promise<BankStatus | null>) => {
+    setBusy(true);
+    setError('');
+    setStopping(null);
+    try {
+      const s = await work();
+      if (s) setStatus(s);
+    } catch (e) {
+      setError(message(e));
+    } finally {
+      setBusy(false);
+    }
+  };
+  const checkNow = () =>
+    run(async () => {
+      const before = new Map(status!.connections.map((c) => [c.id, c.synced_at]));
+      const s = await api<BankStatus>('POST', `${base}/bank/sync`);
+      const missed = s.connections.filter((c) => !c.needs_reconnect && c.synced_at && c.synced_at === before.get(c.id));
+      if (missed.length) setError(`Plaid didn't answer for ${missed.map((c) => c.institution).join(', ')}. Try again in a minute.`);
+      return s;
+    });
+  const disconnect = (b: Bank) =>
+    run(async () => {
+      await api('DELETE', `${base}/bank/connections/${b.id}`);
+      return { ...status!, connections: status!.connections.filter((c) => c.id !== b.id) };
+    });
+
+  const mine = status?.connections.filter((c) => c.mine) ?? [];
+  const others = status?.connections.filter((c) => !c.mine) ?? [];
+  const here = !!status && isHere(status.app_url);
+
+  return (
+    <section ref={section} className="google bank" aria-busy={busy}>
+      <h3>Bank accounts</h3>
+      {!status && !error && <p className="note">Loading…</p>}
+      {status && !status.ready && <p className="note">Not set up on this server yet. The steps are in HOSTING.md, under "Bank transactions".</p>}
+      {status?.ready && (
+        <>
+          {status.sandbox && <p className="note"><b>Test mode:</b> only Plaid's fake banks work.</p>}
+          {mine.map((b) => (
+            <div key={b.id} className="gaccount">
+              <p>
+                <b>{b.institution}</b>
+                <small>{state(b)}</small>
+              </p>
+              <Accounts bank={b} />
+              <div className="row">
+                {b.needs_reconnect && here && <button className="pri" disabled={busy} onClick={() => void run(() => connectBank(base, start, b.id))}>Sign in again<span className="sr-only"> to {b.institution}</span></button>}
+                <button className="ghost" disabled={busy} onClick={() => setStopping(b.id)}>Disconnect<span className="sr-only"> {b.institution}</span></button>
+              </div>
+              {stopping === b.id && (
+                <div className="gstop" role="alert">
+                  <p>Disconnect {b.institution}? Transactions already in the Budget stay. On Plaid's free plan this bank used one of 10 connections, and disconnecting doesn't give it back.</p>
+                  <div className="row">
+                    <button className="danger" onClick={() => void disconnect(b)}>Disconnect</button>
+                    <button className="ghost" autoFocus onClick={() => setStopping(null)}>Keep it</button>
+                  </div>
+                </div>
+              )}
+            </div>
+          ))}
+          {others.map((b) => (
+            <div key={b.id} className="gaccount">
+              <p>
+                <b>{b.institution}</b>
+                <small>Connected by {b.member_name}. {state(b).replace('wants you', `wants ${b.member_name}`)}</small>
+              </p>
+              <Accounts bank={b} />
+            </div>
+          ))}
+          {here ? (
+            <div className="bankadd">
+              <label>
+                Bring in transactions from
+                <select value={start} onChange={(e) => setStart(e.target.value as Start)}>
+                  {STARTS.map((s) => <option key={s.id} value={s.id}>{s.label}</option>)}
+                </select>
+              </label>
+              <button disabled={busy} onClick={() => void run(() => connectBank(base, start))}>{mine.length ? 'Connect another bank' : 'Connect a bank'}</button>
+            </div>
+          ) : (
+            <p className="note">To connect a bank, open the app at <a href={status.app_url}>{status.app_url}</a>.</p>
+          )}
+          {status.connections.some((c) => !c.needs_reconnect) && <button disabled={busy} onClick={() => void checkNow()}>Check banks now</button>}
+          <p className="note">You sign in to your bank in Plaid's window, so the app never sees your password. It can read transactions and can't move money. New ones are checked every hour. They aren't added to the Budget yet; that comes with the next update.</p>
+        </>
+      )}
+      <p className="err" role="alert">{error}</p>
+    </section>
+  );
+}
+
+function Accounts({ bank }: { bank: Bank }) {
+  if (!bank.accounts.length) return null;
+  return (
+    <ul className="bankaccts">
+      {bank.accounts.map((a, i) => (
+        <li key={i}>
+          {a.name}{a.mask && ` ··${a.mask}`}
+          {a.shared && <small>Already brought in by an earlier connection</small>}
+        </li>
+      ))}
+    </ul>
+  );
+}

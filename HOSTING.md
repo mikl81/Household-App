@@ -134,6 +134,43 @@ tick the calendars to import. Everyone at home sees what they bring in.
 - Keep `HH_SECRET_KEY` the same. It protects the stored Google access, so after
   changing it everyone has to connect again.
 
+## 8. Bank transactions (optional)
+
+The app can read new transactions from your bank accounts through [Plaid](https://plaid.com), once an hour.
+Plaid sees the accounts you connect and their transactions. It can't move money, and the app never sees your
+bank password. For now the app collects the transactions; adding them to the Budget comes with a later update.
+
+**The free Trial plan allows 10 bank connections, ever.** One connection is one sign-in at one bank, with all its
+accounts. Disconnecting doesn't give one back, and connecting the same bank twice uses two, so try everything with Plaid's
+fake banks first.
+
+1. Check that Plaid covers your banks in its [coverage list](https://plaid.com/docs/institutions/).
+2. Create an account in the [Plaid dashboard](https://dashboard.plaid.com/signup) for the free Trial plan.
+   You accept Plaid's agreement and verify your identity there. Plaid says most people are approved automatically.
+3. In the dashboard, find the API settings and add your address to the **Allowed redirect URIs**, with a slash at the end:
+
+   ```
+   https://my-pc.tail1234.ts.net/
+   ```
+4. Copy the client ID and the **Sandbox** secret from the dashboard's keys page. Put them in `.env` on the PC. Never commit them or
+   paste them in a chat:
+
+   ```
+   HH_PUBLIC_URL=https://my-pc.tail1234.ts.net
+   HH_PLAID_CLIENT_ID=…
+   HH_PLAID_SECRET=…
+   HH_PLAID_ENV=sandbox
+   ```
+5. Run `docker compose up -d`. Open the app at its `ts.net` address, then go to **Settings → Bank accounts → Connect a bank**.
+   Settings says *Test mode*. Pick *First Platypus Bank* and sign in as `user_transactions_dynamic` with any password.
+6. When that works, disconnect the fake bank. Then change to the **Production** secret and `HH_PLAID_ENV=production`,
+   run `docker compose up -d` again and connect your real banks.
+
+- Connect from a browser on the PC. On an iPad, the Home Screen app may send you to a different browser for your bank's page.
+- If a bank asks you to sign in again, press **Sign in again** under it. That doesn't use another connection.
+- Keep `HH_SECRET_KEY` the same. After changing it, each bank has to be disconnected and connected again, which uses
+  another of the 10.
+
 ## Updating
 
 ```bash
