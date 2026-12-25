@@ -5,7 +5,7 @@ import uuid
 from sqlalchemy import Uuid, column, select, table
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from app.core.models import Member
+from app.core.models import Household, Member
 
 from .models import Item
 
@@ -24,6 +24,11 @@ async def list_items(db: AsyncSession, household_id: uuid.UUID, start: dt.date, 
 
 async def get_item(db: AsyncSession, household_id: uuid.UUID, item_id: uuid.UUID) -> Item | None:
     return await db.scalar(select(Item).where(Item.household_id == household_id, Item.id == item_id))
+
+
+async def lock_household(db: AsyncSession, household_id: uuid.UUID) -> None:
+    """One at a time in a household, until the commit. The Google import takes the same lock."""
+    await db.scalar(select(Household.id).where(Household.id == household_id).with_for_update(key_share=True))
 
 
 async def rest_of_series(db: AsyncSession, household_id: uuid.UUID, item: Item) -> list[Item]:

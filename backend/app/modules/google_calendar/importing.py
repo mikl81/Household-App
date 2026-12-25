@@ -27,7 +27,7 @@ from .models import GoogleCalendar, GoogleImport
 
 SOURCE = "google"
 MAX_DAYS = 31  # a longer entry, such as a school year, becomes one item on its first day
-CHECKABLE = {ItemType.task, ItemType.errand, ItemType.chore, ItemType.bill}
+CHECKABLE = {ItemType.task, ItemType.errand, ItemType.chore, ItemType.bill, ItemType.income}
 
 
 def window(today: dt.date) -> tuple[dt.date, dt.date]:
@@ -123,6 +123,7 @@ class Known:
     categories: dict[str, uuid.UUID]
     kinds: dict[str, ItemType] = field(default_factory=dict)  # title -> the kind someone changed it to
     bills: dict[str, tuple[int, uuid.UUID]] = field(default_factory=dict)  # title -> amount and category
+    pay: dict[str, int] = field(default_factory=dict)  # title -> amount, for income
 
 
 def _learn(known: Known, links: list[tuple[GoogleImport, Item | None]]) -> None:
@@ -133,6 +134,8 @@ def _learn(known: Known, links: list[tuple[GoogleImport, Item | None]]) -> None:
             known.kinds[title] = item.type
         if item.type == ItemType.bill and item.amount_cents and item.category_id:
             known.bills[title] = (item.amount_cents, item.category_id)
+        if item.type == ItemType.income and item.amount_cents:
+            known.pay[title] = item.amount_cents
 
 
 def _kind(entry: Entry, known: Known) -> ItemType:
@@ -144,10 +147,12 @@ def _kind(entry: Entry, known: Known) -> ItemType:
 
 def _wanted(entry: Entry, kind: ItemType, known: Known) -> dict[str, Any]:
     """The item's fields for an entry of this kind, as they are kept in GoogleImport.saved."""
-    bill = kind == ItemType.bill
+    bill, income = kind == ItemType.bill, kind == ItemType.income
     named = [m for m in known.members if re.search(rf"\b{re.escape(m.name)}\b", entry.title)]
     who = named or ([known.owner] if known.owner else [])
     amount = category = None
+    if income:
+        amount = sorting.amount_cents(entry.title, entry.notes) or known.pay.get(entry.title.lower())
     if bill:
         amount, category = known.bills.get(entry.title.lower(), (None, None))
         amount = sorting.amount_cents(entry.title, entry.notes) or amount
@@ -155,7 +160,8 @@ def _wanted(entry: Entry, kind: ItemType, known: Known) -> dict[str, Any]:
         category = category or known.categories.get(name)
     return {
         "type": kind.value, "date": entry.date.isoformat(), "title": entry.title, "notes": entry.notes,
-        "time": entry.time.isoformat() if entry.time and not bill else None, "where": "" if bill else entry.where,
+        "time": entry.time.isoformat() if entry.time and not (bill or income) else None,
+        "where": "" if bill or income else entry.where,
         "people": [] if bill else [m.name for m in who],
         "amount": amount, "category": str(category) if category else None, "done": False, "color": None,
         "everyone": False, "picture": None,
@@ -211,7 +217,7 @@ def _update(link: GoogleImport, item: Item, entry: Entry, known: Known, today: d
         item.series_id, item.repeats = entry.series, entry.repeats
     saved, now = link.saved, _state(item)
     chosen = now["type"] != saved["type"]  # someone changed the kind, so it stays
-    ticked = now["done"] != saved["done"]  # a finished thing isn't sorted again
+    ticked = now["done"] != saved["done"] or item.transaction_id is not None  # a finished thing isn't sorted again
     kind = item.type if chosen or ticked else _kind(entry, known)
     wanted = _wanted(entry, kind, known)
     retyped = kind.value != now["type"]
@@ -228,13 +234,17 @@ def _update(link: GoogleImport, item: Item, entry: Entry, known: Known, today: d
         keep.pop("done")
         wanted["done"] = kind in CHECKABLE and entry.date < today
     if retyped and kind != ItemType.bill:
-        keep.pop("amount", None), keep.pop("category", None)
+        keep.pop("category", None)
+        if kind != ItemType.income:
+            keep.pop("amount", None)
     wanted |= keep
     for k, value in wanted.items():
         if k not in keep and now[k] == saved[k] and now[k] != value:
             _put(item, k, value, known)
     if retyped and kind != ItemType.bill:  # a bill's fields can't stay behind, whoever filled them in
-        item.amount_cents = item.category_id = None
+        item.category_id = None
+        if kind != ItemType.income:
+            item.amount_cents = None
     if retyped and kind != ItemType.chore:
         item.picture = None
     if wanted != saved:
@@ -254,7 +264,7 @@ def _carry_on(item: Item, earlier: list[tuple[GoogleImport, Item | None]], known
     (a, now_a), (b, now_b) = ((link.saved, _state(i)) for link, i in earlier)
     if now_a["type"] != item.type.value:
         return  # sorted differently since; its fields may not fit
-    # A bill's amount is learned by title instead.
+    # An amount is learned by title instead.
     for k in ("title", "notes", "time", "where", "people", "color", "everyone", "picture"):
         if now_a[k] == now_b[k] and now_a[k] != a[k] and now_b[k] != b[k]:
             _put(item, k, now_a[k], known)

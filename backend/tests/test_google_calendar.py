@@ -417,7 +417,7 @@ async def test_deleted_import_can_be_put_back(owner, fake):
 @pytest.mark.parametrize("title, kind", [
     ("Book club", "event"), ("Book flights", "task"), ("Dentist cleaning", "event"), ("Schedule dentist appointment", "task"),
     ("Lunch with Bill", "event"), ("Water bill", "bill"), ("Water the plants", "chore"), ("Water park", "event"),
-    ("Pay rent", "bill"), ("Payday", "event"), ("Rent", "bill"), ("Trash", "chore"), ("Budget meeting", "event"),
+    ("Pay rent", "bill"), ("Payday", "income"), ("Rent", "bill"), ("Trash", "chore"), ("Budget meeting", "event"),
     ("Pick up Ava from practice", "errand"), ("Call with Sam", "event"), ("Call Sam", "task"), ("Netflix $15.99", "bill"),
     ("Library books due", "task"), ("Grocery shopping", "errand"), ("Soccer practice", "event"), ("Something else", "event"),
     ("Credit card due", "bill"), ("Uncle Bill visits", "event"), ("Clean teeth with Dr Lee", "chore"),

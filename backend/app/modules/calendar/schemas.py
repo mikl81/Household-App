@@ -31,6 +31,16 @@ class Repeat(BaseModel):
     until: dt.date
 
 
+class Received(BaseModel):
+    """How ticking income should reach the budget. Without it, the amount expected is what arrived."""
+
+    amount_cents: int | None = Field(default=None, gt=0)
+    # The income in the budget that is this pay, when someone picked it out.
+    transaction_id: uuid.UUID | None = None
+    # It isn't the one with nearly the same amount, so add it.
+    separate: bool = False
+
+
 class ItemFields(BaseModel):
     time: dt.time | None = None
     title: str = Field(min_length=1, max_length=200)
@@ -53,6 +63,8 @@ class ItemIn(ItemFields):
     source: Literal["google"] | None = None
     series_id: uuid.UUID | None = None
     repeats: str | None = Field(default=None, max_length=120)
+    transaction_id: uuid.UUID | None = None
+    made_transaction: bool = False
 
 
 class ItemPatch(BaseModel):
@@ -71,6 +83,7 @@ class ItemPatch(BaseModel):
     amount_cents: int | None = None
     category_id: uuid.UUID | None = None
     people: list[PersonIn] | None = None
+    received: Received | None = Field(default=None, description="Sent with done, for income")
 
 
 class ItemOut(BaseModel):
@@ -91,4 +104,6 @@ class ItemOut(BaseModel):
     amount_cents: int | None
     category_id: uuid.UUID | None
     source: str | None
+    transaction_id: uuid.UUID | None
+    made_transaction: bool
     people: list[PersonOut]
