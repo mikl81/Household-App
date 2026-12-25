@@ -9,6 +9,7 @@ export type Dialog =
   | { kind: 'day'; date: DayKey }
   | { kind: 'form'; id?: string; date?: DayKey; type?: ItemType }
   | { kind: 'upload' }
+  | { kind: 'import' }
   | { kind: 'category'; name: string }
   | { kind: 'settings'; at?: 'google' }
   | null;

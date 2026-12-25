@@ -23,10 +23,15 @@ def _bad(code: int, msg: str) -> HTTPException:
     return HTTPException(code, msg)
 
 
-async def _check_name(db: AsyncSession, caller: Caller, name: str, but: uuid.UUID | None = None) -> str:
+def category_name(name: str) -> str:
     name = name.strip()
     if name.lower() == INCOME.lower():
         raise _bad(422, f"{INCOME} is already a choice")
+    return name
+
+
+async def _check_name(db: AsyncSession, caller: Caller, name: str, but: uuid.UUID | None = None) -> str:
+    name = category_name(name)
     if await repository.name_taken(db, caller.household_id, name, but):
         raise _bad(status.HTTP_409_CONFLICT, f"There is already a category called {name}")
     return name
