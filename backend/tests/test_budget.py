@@ -9,6 +9,7 @@ async def test_categories_in_order_and_unique(owner):
     await _cat(owner, "Dining")
     assert (await owner.post("h/budget/categories", json={"name": "dining"})).status_code == 409
     assert (await owner.post("h/budget/categories", json={"name": "Income"})).status_code == 422
+    assert (await owner.post("h/budget/categories", json={"name": "  "})).status_code == 422
     assert [c["name"] for c in (await owner.get("h/budget/categories")).json()] == ["Groceries", "Dining"]
 
 

@@ -45,6 +45,7 @@ Three things matter equally, and a calendar, a budget app and a chore chart used
 - Events page (what's coming up), Chores page (progress by person, check-offs), and Budget page (spreadsheet-style editable tables, spending-by-category pie chart, daily spending heat map, upcoming bills).
 - Events from Google Calendar, read-only: each person can connect their account and choose which calendars the household sees. Off until it is set up (`HOSTING.md` step 7).
 - Statement upload, which is still simulated in the front end.
+- Spreadsheet import: an Excel or CSV template to download, fill in and upload, which updates monthly amounts and adds transactions after a check.
 - A count on each tab of what needs attention there: late or missed chores, tasks and errands, bills due or past due, a month over budget, and events about to start. The Calendar lists what its count is made of and marks the same items in red.
 
 **Constraints:**

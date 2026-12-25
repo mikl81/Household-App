@@ -4,16 +4,19 @@ Spent, left, the pie chart and the heat maps are added up by the app from these.
 """
 import datetime as dt
 import uuid
+from typing import Literal
 
-from fastapi import APIRouter, Depends, Query
+from fastapi import APIRouter, Depends, File, HTTPException, Query, Response, UploadFile, status
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from app.core.config import get_settings
 from app.core.db import get_db
 from app.core.deps import Caller, require_member
 
-from . import repository, service
+from . import importing, repository, service, spreadsheets
 from .schemas import (
-    AmountIn, AmountOut, CategoryIn, CategoryOut, CategoryPatch, CategoryUsage, TransactionIn, TransactionOut, TransactionPatch,
+    AmountIn, AmountOut, CategoryIn, CategoryOut, CategoryPatch, CategoryUsage, ImportIn, ImportPreview,
+    TransactionIn, TransactionOut, TransactionPatch,
 )
 
 router = APIRouter(prefix="/api/h/{household_id}/budget", tags=["budget"])
@@ -104,3 +107,36 @@ async def update_transaction(
 @router.delete("/transactions/{tx_id}", status_code=204)
 async def delete_transaction(tx_id: uuid.UUID, caller: Caller = Depends(anyone), db: AsyncSession = Depends(get_db)):
     await service.delete_transaction(db, caller, tx_id)
+
+
+XLSX = "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet"
+Template = Literal["household-budget.xlsx", "household-budget.csv", "household-transactions.csv"]
+
+
+@router.get("/import/{name}", response_class=Response)
+async def import_template(name: Template, caller: Caller = Depends(anyone), db: AsyncSession = Depends(get_db)):
+    """A file to fill in and import. The budget ones start with the household's own categories and amounts."""
+    if name == "household-transactions.csv":
+        content = spreadsheets.transactions_csv()
+    else:
+        budget = await importing.current_budget(db, caller.household_id)
+        write = spreadsheets.template_xlsx if name.endswith(".xlsx") else spreadsheets.budget_csv
+        content = write(budget)
+    headers = {"Content-Disposition": f'attachment; filename="{name}"', "Cache-Control": "no-store"}
+    return Response(content, media_type=XLSX if name.endswith(".xlsx") else "text/csv; charset=utf-8", headers=headers)
+
+
+@router.post("/import/preview", response_model=ImportPreview)
+async def preview_import(file: UploadFile = File(...), caller: Caller = Depends(anyone), db: AsyncSession = Depends(get_db)):
+    """What a filled-in file would change. Nothing is saved, and the file isn't kept."""
+    limit = get_settings().max_upload_bytes
+    data = await file.read(limit + 1)
+    if len(data) > limit:
+        raise HTTPException(status.HTTP_413_REQUEST_ENTITY_TOO_LARGE, f"That file is too big. The limit is {limit // (1024 * 1024)} MB.")
+    return await importing.preview(db, caller, data)
+
+
+@router.post("/import", status_code=204)
+async def save_import(body: ImportIn, caller: Caller = Depends(anyone), db: AsyncSession = Depends(get_db)):
+    """Saves the rows that were kept: all of them, or none if one is refused."""
+    await importing.save(db, caller, body)

@@ -103,9 +103,23 @@ All under `/api/h/{household_id}` unless noted.
 | Budget sheet and categories | `GET/POST budget/categories`, `PATCH budget/categories/{id}`, `GET budget/categories/{id}/usage`, `DELETE budget/categories/{id}?move_to=` |
 | Monthly amounts | `GET budget/amounts`, `PUT budget/categories/{id}/amounts`, `PUT budget/categories/{id}/plan` (undo) |
 | Transactions | `GET budget/transactions?start&end`, `POST budget/transactions` (one or many), `PATCH/DELETE budget/transactions/{id}` |
+| Import a spreadsheet | `GET budget/import/{file}` (templates: `household-budget.xlsx`, `household-budget.csv`, `household-transactions.csv`), `POST budget/import/preview` (what a file would change; saves nothing), `POST budget/import` (saves the rows that were kept) |
 | Settings: Google Calendar | `GET google`, `POST google/connect` (gives Google's page to go to), `GET /api/google/callback` (where Google sends people back), `PATCH google/calendars/{id}`, `POST google/sync`, `DELETE google/accounts/{id}` |
 | Google events on every screen | `GET google/events?start&end` (one row per day) |
 | Upload statement | `POST uploads`, `GET uploads/{id}`, `POST uploads/{id}/add`, `DELETE uploads/{id}` |
+
+## Importing a spreadsheet
+
+`budget/spreadsheets.py` holds the format (writing the templates, reading files) and `budget/importing.py` the rules.
+
+- A workbook has a Budget and a Transactions sheet; a CSV file holds one of them. They are told apart by their headings.
+- Any row that can't be read stops the whole file. The rows are listed for the person to fix, and saving is all or nothing.
+- A transaction with the same date, description and amount as a saved one is marked `already`, and the app leaves it
+  unchecked. Each saved one accounts for one row, so two equal purchases on a day can both be added.
+- `saved_matches` goes back with each row when saving. If it no longer holds, someone saved the rows meanwhile (or the
+  same save was sent twice), and the import is refused.
+- An empty starting month means this month. Earlier months, and later months with their own amount, keep theirs.
+- The file is never stored.
 
 ## Google Calendar
 
