@@ -1,6 +1,6 @@
 # Plaid bank link: design
 
-Status: waiting for Michael's approval. The readable version is https://claude.ai/artifact/SuZZbjQKpqyTb8Kkiehpv1.
+Status: Michael chose Plaid's free plan on 2026-12-25. Plan tasks 1 to 4 are built; 5 to 8 are next. The readable version is https://claude.ai/artifact/SuZZbjQKpqyTb8Kkiehpv1.
 Plaid facts were read from its docs on 2026-12-25 (links in that document).
 
 ## Intent
@@ -59,6 +59,11 @@ times a day and the sync cursor catches up after the PC sleeps.
 - **Lost access** (`ITEM_LOGIN_REQUIRED`, or a changed `HH_SECRET_KEY`): Settings says to reconnect. A bank's own
   sign-in problem uses Plaid's update mode, which doesn't use another of the 10 connections.
 - **Dates** use `authorized_date`, else `date`. **Descriptions** use `merchant_name`, else `name`.
+- **An account two people share** (same bank, kind and last digits) comes in only through the oldest connection. Plaid gives
+  it different ids in each, so it would otherwise be counted twice.
+- **Disconnecting** tells Plaid first and fails if Plaid can't be reached. Forgetting the token would leave the access running.
+- **A changed `HH_SECRET_KEY`** loses the access for good: the bank has to be disconnected and connected again, which
+  uses another of the 10 connections.
 - **Only US dollars** are handled; other currencies wait in review with no suggestion and can only be set aside.
 
 ## Storage

@@ -145,6 +145,21 @@ Writing back later needs: the `calendar.events` scope in place of the read-only 
 agree to it), Google's own event id on `google_imports` (now only a hash of it is kept), and a choice of which calendar new items
 go to. For repeating entries, decide between changing one date and changing them all.
 
+## Banks
+
+Setup is in [../HOSTING.md](../HOSTING.md), step 8; without it the feature is off. Transactions come through Plaid and are only read.
+The design is in [../docs/superpowers/specs](../docs/superpowers/specs/2026-12-25-plaid-bank-link-design.md).
+
+- The worker asks Plaid for changes at seven minutes past every hour. Plaid can't notify the app, because the server isn't on the internet.
+- Each connection remembers a cursor, saved together with the changes it covers, so a PC that slept catches up without gaps or repeats.
+- Everything Plaid reports is kept in `bank_transactions`, not in the budget. Pending ones say `pending`; when one posts, Plaid
+  replaces it, and the final one waits as `review`. **Filing them in the budget isn't built yet.**
+- Amounts are turned round: Plaid counts money out as positive, the app as negative.
+- An account that two people share comes in only through the oldest connection. It is recognised by bank, kind and last digits.
+- Only the person who connected a bank can sign in to it again or disconnect it. Everyone in the household sees it.
+- Disconnecting tells Plaid first and fails if Plaid can't be reached, so access is never left running unseen.
+- Tokens and Plaid's answers are never logged, only its error codes.
+
 ## Main TODOs
 
 - A real `StatementReader` (vision model or OCR) in `uploads/readers.py`. Until there is one, uploading answers 503 and stores nothing
