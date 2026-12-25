@@ -11,6 +11,7 @@ from app.core.config import get_settings
 from app.core.db import SessionLocal
 from app.core.events import EventEnvelope, EventTypes
 from app.modules.google_calendar import client as google
+from app.modules.google_calendar import sorting
 from app.modules.google_calendar.jobs import sync_google_calendars
 from app.modules.google_calendar.models import GoogleAccount
 from app.modules.google_calendar.subscribers import forget_google_accounts
@@ -83,16 +84,37 @@ async def mine(api) -> dict:
     return next(a for a in (await api.get("h/google")).json()["accounts"] if a["mine"])
 
 
-async def show(api, name, shown=True):
+async def show(api, name, shown=True, **more):
     cal = next(c for c in (await mine(api))["calendars"] if c["name"] == name)
-    r = await api.patch(f"h/google/calendars/{cal['id']}", json={"shown": shown})
+    r = await api.patch(f"h/google/calendars/{cal['id']}", json={"shown": shown, **more})
     assert r.status_code == 200, r.text
 
 
-async def events(api) -> list[dict]:
-    r = await api.get("h/google/events", params={"start": f"{YEAR}-01-01", "end": f"{YEAR}-12-31"})
+async def items(api) -> list[dict]:
+    r = await api.get("h/calendar/items", params={"start": f"{YEAR}-01-01", "end": f"{YEAR}-12-31"})
     assert r.status_code == 200, r.text
     return r.json()
+
+
+async def one(api, title) -> dict:
+    [found] = [i for i in await items(api) if i["title"] == title]
+    return found
+
+
+async def edit(api, item, **changes):
+    r = await api.patch(f"h/calendar/items/{item['id']}", json=changes)
+    assert r.status_code == 200, r.text
+
+
+async def sync(api):
+    r = await api.post("h/google/sync")
+    assert r.status_code == 200, r.text
+
+
+async def start(api, fake, *entries):
+    fake.events["family@group"] = list(entries)
+    assert await agree(api) == "connected"
+    await show(api, "Family")
 
 
 async def test_off_until_set_up(owner):
@@ -119,72 +141,215 @@ async def test_only_asks_to_read(owner, fake):
     assert asked["redirect_uri"] == ["http://test/api/google/callback"]
 
 
-async def test_connect_choose_and_see_events(owner, fake):
+DAY = (f"{YEAR}-12-31T10:00:00-08:00", f"{YEAR}-12-31T11:00:00-08:00")  # never in the past
+
+
+async def test_entries_become_items(owner, fake):
     fake.events["family@group"] = [
         timed("Dinner", f"{YEAR}-07-04T01:00:00Z", f"{YEAR}-07-04T03:00:00Z", location="Home",
-              description="Bring <b>pie</b><br>&amp; plates", htmlLink="https://www.google.com/calendar/event?eid=1"),
+              description="Bring <b>pie</b><br>&amp; plates"),
         all_day("Camp", f"{YEAR}-08-01", f"{YEAR}-08-04"),
         timed("Late show", f"{YEAR}-09-01T20:00:00-07:00", f"{YEAR}-09-02T00:00:00-07:00"),
     ]
     assert await agree(owner) == "connected"
     account = await mine(owner)
-    # Nothing is shared until it is chosen.
+    # Nothing is imported until it is chosen.
     assert [(c["name"], c["shown"]) for c in account["calendars"]] == [("Michael's calendar", False), ("Family", False)]
-    assert account["email"] == "michael@gmail.com" and await events(owner) == []
+    assert account["email"] == "michael@gmail.com" and await items(owner) == []
 
     await show(owner, "Family")
-    got = await events(owner)
+    got = await items(owner)
     # 1 AM in London is the evening before in Los Angeles; the camp covers three days; midnight ends the show.
     assert [(e["title"], e["date"][5:], e["time"]) for e in got] == [
         ("Dinner", "07-03", "18:00:00"), ("Camp", "08-01", None), ("Camp", "08-02", None), ("Camp", "08-03", None),
         ("Late show", "09-01", "20:00:00"),
     ]
-    assert got[0] | {"id": ""} == {
-        "id": "", "date": f"{YEAR}-07-03", "time": "18:00:00", "title": "Dinner", "where": "Home",
-        "notes": "Bring pie\n& plates", "color": "#f83a22", "url": "https://www.google.com/calendar/event?eid=1",
-        "calendars": ["Family"],
+    assert (got[0]["type"], got[0]["where"], got[0]["notes"], got[0]["source"]) == ("event", "Home", "Bring pie\n& plates", "google")
+    assert len({i["series_id"] for i in got[1:4]}) == 1
+    assert next(c for c in (await mine(owner))["calendars"] if c["name"] == "Family")["imported"] == {"event": 5}
+
+    await sync(owner)
+    assert await items(owner) == got  # the same items, not new ones
+
+
+async def test_kinds_people_and_bills(owner, fake):
+    for name in ("Utilities", "Housing"):
+        await owner.post("h/budget/categories", json={"name": name})
+    await owner.post("h/members", json={"name": "Ava"})
+    await start(
+        owner, fake, timed("Ava feed the cat", *DAY), timed("Mow the lawn", *DAY), timed("Pick up prescription", *DAY),
+        timed("Renew passport", *DAY), timed("Electric bill $1,084.50", *DAY, location="Online"), timed("Mortgage", *DAY),
+        timed("Chore: Homework", *DAY), timed("Old chore: dishes", *DAY), timed("Gas card due", *DAY),
+        timed("Laundry", f"{YEAR - 1}-01-05T10:00:00-08:00", f"{YEAR - 1}-01-05T11:00:00-08:00"),
+    )
+    got = {i["title"]: i for i in await items(owner)}
+    assert {k: v["type"] for k, v in got.items()} == {
+        "Ava feed the cat": "event", "Mow the lawn": "chore", "Pick up prescription": "errand", "Renew passport": "task",
+        "Electric bill $1,084.50": "bill", "Mortgage": "bill", "Homework": "chore", "Old chore: dishes": "chore",
+        "Gas card due": "bill",
     }
-    assert len({e["id"] for e in got}) == len(got)
+    assert [p["name"] for p in got["Ava feed the cat"]["people"]] == ["Ava"]
+    names = {c["id"]: c["name"] for c in (await owner.get("h/budget/categories")).json()}
+    power, mortgage = got["Electric bill $1,084.50"], got["Mortgage"]
+    assert (power["amount_cents"], names[power["category_id"]], power["where"], power["time"]) == (108450, "Utilities", "", None)
+    # Nothing is made up: the amount waits for someone, and the bill can be ticked and edited meanwhile.
+    assert (mortgage["amount_cents"], names[mortgage["category_id"]]) == (None, "Housing")
+    await edit(owner, mortgage, done=True, notes="x")
+    r = await owner.patch(f"h/calendar/items/{mortgage['id']}", json={"amount_cents": -5})
+    assert r.status_code == 422
+    r = await owner.get("h/calendar/items", params={"start": f"{YEAR - 1}-01-01", "end": f"{YEAR - 1}-12-31"})
+    assert [(i["title"], i["done"]) for i in r.json()] == [("Laundry", True)]  # long past, so not "missed"
 
-    await show(owner, "Family", False)
-    assert await events(owner) == []
 
-
-async def test_long_events_are_clipped_to_the_days_asked_for(owner, fake):
-    fake.events["family@group"] = [all_day("Trip", f"{YEAR - 1}-12-30", f"{YEAR}-01-03")]
+async def test_own_calendar_names_its_owner(owner, fake):
+    fake.events["michael@gmail.com"] = [timed("Haircut", *DAY)]
     await agree(owner)
-    await show(owner, "Family")
-    assert [e["date"] for e in await events(owner)] == [f"{YEAR}-01-01", f"{YEAR}-01-02"]
+    await show(owner, "Michael's calendar")
+    assert [p["name"] for p in (await one(owner, "Haircut"))["people"]] == ["Michael"]
 
 
-async def test_private_and_declined_events(owner, fake):
-    day = (f"{YEAR}-03-03T10:00:00-08:00", f"{YEAR}-03-03T11:00:00-08:00")
-    fake.events["family@group"] = [
-        timed("Doctor", *day, visibility="private", location="Clinic", description="secret", htmlLink="https://x"),
-        timed("Skipped", *day, attendees=[{"self": True, "responseStatus": "declined"}]),
-        timed("Office", *day, eventType="workingLocation"),
-        timed("Gone", *day, status="cancelled"),
-    ]
-    await agree(owner)
-    await show(owner, "Family")
-    [e] = await events(owner)
-    assert (e["title"], e["where"], e["notes"], e["url"]) == ("Busy", "", "", "")
+async def test_changes_here_stay_and_the_rest_follows_google(owner, fake):
+    await start(owner, fake, timed("a", *DAY, location="Old"), timed("b", *DAY), timed("c", *DAY), timed("d", *DAY))
+    before = {i["title"]: i for i in await items(owner)}
+    await edit(owner, before["a"], title="Mine", type="task")
+    await edit(owner, before["b"], notes="Bring cake")
+    assert (await owner.delete(f"h/calendar/items/{before['c']['id']}")).status_code == 204
 
-
-async def test_sync_follows_changes_and_survives_an_outage(owner, fake):
-    day = (f"{YEAR}-03-03T10:00:00-08:00", f"{YEAR}-03-03T11:00:00-08:00")
-    fake.events["family@group"] = [timed("a", *day), timed("b", *day), timed("c", *day)]
-    await agree(owner)
-    await show(owner, "Family")
-    before = {e["title"]: e["id"] for e in await events(owner)}
-    fake.events["family@group"] = [timed("a", *day) | {"summary": "A moved"}, timed("c", *day), timed("d", *day)]
+    fake.events["family@group"] = [timed("a", *DAY, location="New") | {"summary": "Theirs"}, timed("c", *DAY), timed("e", *DAY)]
     assert await sync_google_calendars({}) == 1
-    after = {e["title"]: e["id"] for e in await events(owner)}
-    assert set(after) == {"A moved", "c", "d"} and after["A moved"] == before["a"]
+    after = {i["title"]: i for i in await items(owner)}
+    # Changed here: kept. Changed only in Google: followed. Deleted here: stays deleted.
+    # Deleted in Google: gone, unless someone changed it here.
+    assert set(after) == {"Mine", "b", "e"}
+    assert (after["Mine"]["id"], after["Mine"]["type"], after["Mine"]["where"]) == (before["a"]["id"], "task", "New")
 
     fake.down = True
     assert await sync_google_calendars({}) == 0
-    assert len(await events(owner)) == 3 and not (await mine(owner))["needs_reconnect"]
+    assert len(await items(owner)) == 3 and not (await mine(owner))["needs_reconnect"]
+
+
+def weekly(title, days, time="10", uid="s@google.com"):
+    return [
+        timed(title, f"{day}T{time}:00:00-08:00", f"{day}T{time}:30:00-08:00", iCalUID=uid, recurringEventId="s",
+              originalStartTime={"dateTime": f"{day}T{time}:00:00-08:00"}) | {"id": f"s_{day}_{time}"}
+        for day in days
+    ]
+
+
+async def test_fixing_one_fixes_the_rest(owner, fake):
+    days = [f"{YEAR + 1}-02-0{n}" for n in (1, 2, 3)]
+    await owner.post("h/budget/categories", json={"name": "Fun"})
+    [fun] = (await owner.get("h/budget/categories")).json()
+    await start(owner, fake, *weekly("Piano", days))
+
+    async def rows():
+        r = await owner.get("h/calendar/items", params={"start": f"{YEAR + 1}-01-01", "end": f"{YEAR + 1}-12-31"})
+        return r.json()
+
+    first, second, _ = await rows()
+    await edit(owner, first, type="chore")
+    await sync(owner)
+    assert [i["type"] for i in await rows()] == ["chore"] * 3
+    await edit(owner, first, type="event")
+    await sync(owner)
+    assert [i["type"] for i in await rows()] == ["event"] * 3
+
+    # A bill filled in once fills in the others, and later changes to one leave the others alone.
+    await edit(owner, first, type="bill")
+    await sync(owner)
+    await edit(owner, second, amount_cents=4500, category_id=fun["id"])
+    await sync(owner)
+    assert [(i["type"], i["amount_cents"], i["category_id"]) for i in await rows()] == [("bill", 4500, fun["id"])] * 3
+    await edit(owner, second, amount_cents=5000)
+    await sync(owner)
+    assert [i["amount_cents"] for i in await rows()] == [4500, 5000, 4500]
+
+    # Moving the whole series in Google renames every date's id. The items carry on.
+    fake.events["family@group"] = weekly("Piano", days, time="14", uid="s2@google.com")
+    ids = [i["id"] for i in await rows()]
+    await owner.delete(f"h/calendar/items/{ids[2]}")
+    await sync(owner)
+    assert [i["id"] for i in await rows()] == ids[:2]
+
+
+async def test_same_thing_already_written_down_by_hand(owner, fake):
+    r = await owner.post("h/calendar/items", json={"type": "event", "date": f"{YEAR}-12-31", "title": "dinner "})
+    [mine_already] = r.json()
+    await start(owner, fake, timed("Dinner", *DAY), timed("Dinner", *DAY) | {"id": "2", "iCalUID": "2"})
+    # One entry is the dinner already here, left as it was. The other is a second dinner.
+    got = await items(owner)
+    assert len(got) == 2 and mine_already in got
+    fake.events["family@group"] = []
+    await sync(owner)
+    assert await items(owner) == [mine_already]
+
+
+async def test_private_declined_and_very_long_entries(owner, fake):
+    await start(
+        owner, fake, timed("Doctor", *DAY, visibility="private", location="Clinic", description="secret"),
+        timed("Skipped", *DAY, attendees=[{"self": True, "responseStatus": "declined"}]),
+        timed("Office", *DAY, eventType="workingLocation"), timed("Gone", *DAY, status="cancelled"),
+        all_day("School year", f"{YEAR}-01-10", f"{YEAR}-06-01"),
+    )
+    long, busy = await items(owner)
+    assert (long["title"], long["date"], long["notes"]) == ("School year", f"{YEAR}-01-10", f"Until May 31, {YEAR}.")
+    assert (busy["title"], busy["where"], busy["notes"]) == ("Busy", "", "")
+
+
+async def test_unticking_keeps_or_removes(owner, fake):
+    await start(owner, fake, timed("a", *DAY), timed("b", *DAY))
+    before = await items(owner)
+    await show(owner, "Family", False)
+    assert await items(owner) == before
+    await show(owner, "Family")
+    assert await items(owner) == before  # found again, not added twice
+
+    await edit(owner, await one(owner, "a"), title="Mine")
+    await show(owner, "Family", False, remove=True)
+    assert [i["title"] for i in await items(owner)] == ["Mine"]
+    await show(owner, "Family")
+    assert [i["title"] for i in await items(owner)] == ["Mine", "b"]
+
+    # Connecting the account afresh also finds what is here.
+    account = await mine(owner)
+    assert (await owner.delete(f"h/google/accounts/{account['id']}")).status_code == 204
+    assert len(await items(owner)) == 2
+    await agree(owner)
+    await show(owner, "Family")
+    assert len(await items(owner)) == 2
+    account = await mine(owner)
+    await owner.delete(f"h/google/accounts/{account['id']}", params={"remove": True})
+    assert [i["title"] for i in await items(owner)] == ["Mine"]
+
+
+async def test_deleted_import_can_be_put_back(owner, fake):
+    await start(owner, fake, timed("Mortgage", *DAY))
+    item = await one(owner, "Mortgage")
+    await owner.delete(f"h/calendar/items/{item['id']}")
+    body = {k: item[k] for k in ("type", "date", "title", "source")}
+    assert (await owner.post("h/calendar/items", json=body)).status_code == 201
+    assert (await owner.post("h/calendar/items", json=body | {"source": None})).status_code == 422
+    await sync(owner)
+    assert len(await items(owner)) == 1
+
+
+@pytest.mark.parametrize("title, kind", [
+    ("Book club", "event"), ("Book flights", "task"), ("Dentist cleaning", "event"), ("Schedule dentist appointment", "task"),
+    ("Lunch with Bill", "event"), ("Water bill", "bill"), ("Water the plants", "chore"), ("Water park", "event"),
+    ("Pay rent", "bill"), ("Payday", "event"), ("Rent", "bill"), ("Trash", "chore"), ("Budget meeting", "event"),
+    ("Pick up Ava from practice", "errand"), ("Call with Sam", "event"), ("Call Sam", "task"), ("Netflix $15.99", "bill"),
+    ("Library books due", "task"), ("Grocery shopping", "errand"), ("Soccer practice", "event"), ("Something else", "event"),
+    ("Credit card due", "bill"), ("Uncle Bill visits", "event"), ("Clean teeth with Dr Lee", "chore"),
+])
+def test_sorting(title, kind):
+    assert sorting.sort(title).value == kind
+
+
+def test_sorting_by_calendar_and_guests():
+    assert sorting.sort("Anything", calendar="Chores").value == "chore"
+    assert sorting.sort("Pay rent", guests=True).value == "bill"
+    assert sorting.sort("Pick up groceries", guests=True).value == "errand"
+    assert sorting.sort("Call about the budget", guests=True).value == "event"
 
 
 async def test_reconnecting_after_google_ends_access(owner, fake):
@@ -224,25 +389,24 @@ async def test_callback_only_for_who_asked(owner, fake, new_household):
 async def test_two_members_sharing_one_calendar(owner, fake, sign_in, new_household):
     await owner.post("h/members", json={"name": "Jordan", "email": "jordan@example.com", "password": "correct horse 2"})
     jordan = await sign_in("jordan@example.com", "correct horse 2")
-    fake.events["family@group"] = [timed("Dinner", f"{YEAR}-07-04T18:00:00Z", f"{YEAR}-07-04T19:00:00Z")]
-    await agree(owner)
-    await show(owner, "Family")
-    await agree(jordan)
-    await show(jordan, "Family")
-    assert [(e["title"], e["calendars"]) for e in await events(owner)] == [("Dinner", ["Family"])]
+    await start(owner, fake, timed("Dinner", *DAY))
+    await start(jordan, fake, timed("Dinner", *DAY))
+    [dinner] = await items(owner)
 
     # Others see what is shared, not the address or the calendars left out, and can't change it.
     theirs = next(a for a in (await jordan.get("h/google")).json()["accounts"] if not a["mine"])
     assert (theirs["email"], [c["name"] for c in theirs["calendars"]]) == (None, ["Family"])
     assert (await jordan.delete(f"h/google/accounts/{theirs['id']}")).status_code == 404
     assert (await jordan.patch(f"h/google/calendars/{theirs['calendars'][0]['id']}", json={"shown": False})).status_code == 404
-    assert await events(await new_household("Next door", "Sam")) == []
+    assert await items(await new_household("Next door", "Sam")) == []
 
-    # Same Google account for both, so access is only given up when the last one leaves.
+    # Same Google account for both, so access is only given up when the last one leaves. Jordan's takes over.
     assert (await owner.delete(f"h/google/accounts/{theirs['id']}")).status_code == 204
-    assert fake.revoked == [] and len(await events(owner)) == 1
+    fake.events["family@group"] = [timed("Dinner", *DAY, location="Cafe")]
+    await sync(jordan)
+    assert fake.revoked == [] and [(i["id"], i["where"]) for i in await items(owner)] == [(dinner["id"], "Cafe")]
     await forget_google_accounts_of(owner, jordan)
-    assert fake.revoked == ["refresh-1"] and await events(owner) == []
+    assert fake.revoked == ["refresh-1"] and len(await items(owner)) == 1
 
 
 async def forget_google_accounts_of(owner, member):

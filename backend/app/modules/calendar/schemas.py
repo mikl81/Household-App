@@ -49,6 +49,8 @@ class ItemIn(ItemFields):
     type: ItemType
     date: dt.date
     repeat: Repeat | None = None
+    # Sent when an imported item is put back after deleting it.
+    source: Literal["google"] | None = None
 
 
 class ItemPatch(BaseModel):
@@ -85,4 +87,5 @@ class ItemOut(BaseModel):
     picture: ChorePicture | None
     amount_cents: int | None
     category_id: uuid.UUID | None
+    source: str | None
     people: list[PersonOut]

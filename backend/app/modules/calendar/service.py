@@ -60,14 +60,18 @@ async def _people(db: AsyncSession, caller: Caller, people: list[PersonIn]) -> l
 async def _check(db: AsyncSession, caller: Caller, item: Item) -> None:
     """The rules the form enforces, plus the ones the database checks, with readable errors."""
     if item.type == ItemType.bill:
-        if item.amount_cents is None or item.amount_cents <= 0:
+        # An imported bill may still be waiting for these.
+        imported = item.source is not None
+        if not (item.amount_cents is None and imported) and (item.amount_cents or 0) <= 0:
             raise _bad("Enter the amount due")
-        if item.category_id is None or not await repository.category_exists(db, caller.household_id, item.category_id):
+        if not (item.category_id is None and imported) and not await repository.category_exists(db, caller.household_id, item.category_id):
             raise _bad("Pick the budget category this bill comes out of")
         item.time, item.where, item.everyone, item.picture = None, "", False, None
         item.people = []
     else:
         item.amount_cents = item.category_id = None
+        if item.type == ItemType.event:
+            item.done = False  # events aren't ticked off
         if item.type != ItemType.chore:
             item.picture = None
 

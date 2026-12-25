@@ -20,7 +20,7 @@ export function useGoogleReturn() {
     // Taken out of the address, so a reload doesn't say it again.
     url.searchParams.delete('google');
     window.history.replaceState(null, '', url);
-    if (outcome === 'connected') toast({ type: 'event', label: 'Google Calendar', title: 'Connected', body: 'Now choose which calendars to show.' });
+    if (outcome === 'connected') toast({ type: 'event', label: 'Google Calendar', title: 'Connected', body: 'Now tick the calendars to import.' });
     else toast({ type: 'event', label: 'Google Calendar', title: 'Not connected', body: PROBLEMS[outcome] ?? PROBLEMS.failed });
     setDialog({ kind: 'settings', at: 'google' });
   }, [setDialog, toast]);

@@ -13,12 +13,19 @@ os.environ["HH_UPLOAD_DIR"] = f"{_tmp}/uploads"
 
 import httpx  # noqa: E402
 import pytest  # noqa: E402
+from sqlalchemy import event  # noqa: E402
 
 from app.core.db import Base, engine  # noqa: E402
 from app.main import app  # noqa: E402
 from app.modules import load  # noqa: E402
 
 load("models")
+
+if engine.dialect.name == "sqlite":  # it ignores foreign keys unless asked
+
+    @event.listens_for(engine.sync_engine, "connect")
+    def _foreign_keys(connection, _):
+        connection.execute("PRAGMA foreign_keys=ON")
 
 
 @pytest.fixture(autouse=True)

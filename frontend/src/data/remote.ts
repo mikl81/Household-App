@@ -46,43 +46,23 @@ export interface RemoteItem {
   picture: ChorePicture | null;
   amount_cents: number | null;
   category_id: string | null;
+  /** "google" when it was imported from there. */
+  source: 'google' | null;
   people: { name: string }[];
-}
-
-/** One day of an event copied from Google Calendar. */
-export interface RemoteGoogleEvent {
-  id: string;
-  date: DayKey;
-  time: string | null;
-  title: string;
-  where: string;
-  notes: string;
-  color: string | null;
-  url: string;
-  calendars: string[];
 }
 
 const nameOf = (categories: RemoteCategory[], id: string | null) => categories.find((c) => c.id === id)?.name ?? '';
 
 export function toItem(r: RemoteItem, categories: RemoteCategory[]): Item {
-  const base = { id: r.id, date: r.date, type: r.type, title: r.title, notes: r.notes, color: r.color, done: r.done, where: r.where };
+  const base = { id: r.id, date: r.date, type: r.type, title: r.title, notes: r.notes, color: r.color, done: r.done, where: r.where, source: r.source ?? undefined };
   if (r.type === 'bill') {
     // A bill's Who is its category, so lists that show "who" read sensibly for bills too.
     const category = nameOf(categories, r.category_id);
-    return { ...base, time: '', who: category, amount: r.amount_cents ?? 0, category };
+    return { ...base, time: '', who: category, amount: r.amount_cents ?? undefined, category };
   }
   const who = [...(r.everyone ? ['Everyone'] : []), ...r.people.map((p) => p.name)].join(', ');
   return { ...base, time: from24(r.time ?? ''), who, picture: r.picture ?? undefined };
 }
-
-export const fromGoogle = ({ time, calendars, url, ...e }: RemoteGoogleEvent): Item => ({
-  ...e,
-  type: 'event',
-  time: from24(time ?? ''),
-  who: '',
-  done: false,
-  google: { calendars, url },
-});
 
 /** The backend's fields for the ones that changed. A field that is present but empty is cleared. */
 export function fromItem(c: Partial<Item>, categoryId: (name: string) => string | null): Partial<RemoteItem> {
@@ -93,6 +73,7 @@ export function fromItem(c: Partial<Item>, categoryId: (name: string) => string 
   if (c.where !== undefined) out.where = c.where;
   if (c.notes !== undefined) out.notes = c.notes;
   if (c.color !== undefined) out.color = c.color;
+  if (c.source !== undefined) out.source = c.source;
   if (c.done !== undefined) out.done = c.done;
   if (c.time !== undefined) out.time = to24(c.time) || null;
   if ('picture' in c) out.picture = c.picture ?? null;

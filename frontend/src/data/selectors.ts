@@ -52,7 +52,7 @@ export function billsToCome(items: Item[], tx: Transaction[], mk: string): Item[
     .filter((i) => i.type === 'bill' && !i.done && i.date.startsWith(mk))
     .sort(byDateTime)
     .filter((b) => {
-      const n = payments.findIndex((t) => t.category === b.category && t.amount === -(b.amount ?? 0));
+      const n = b.amount == null ? -1 : payments.findIndex((t) => t.category === b.category && t.amount === -b.amount!);
       if (n >= 0) payments.splice(n, 1);
       return n < 0;
     });

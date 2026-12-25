@@ -1,18 +1,16 @@
-"""Google rules: connecting an account, choosing calendars, and keeping the copied events current."""
+"""Google rules: connecting an account, choosing calendars, and running the import (importing.py)."""
 import asyncio
 import datetime as dt
-import html
-import re
 import secrets
 import time
 import uuid
 from typing import Any
-from urllib.parse import urlsplit
 from zoneinfo import ZoneInfo
 
 from fastapi import HTTPException, status
-from sqlalchemy import delete, select
+from sqlalchemy import select, update
 from sqlalchemy.ext.asyncio import AsyncSession
+from sqlalchemy.orm.exc import StaleDataError
 
 from app.core.config import get_settings
 from app.core.db import utcnow
@@ -20,9 +18,9 @@ from app.core.deps import Caller
 from app.core.models import Household, Member, Session
 from app.core.security import decrypt, encrypt, sign
 
-from . import client, repository
-from .models import GoogleAccount, GoogleCalendar, GoogleEvent
-from .schemas import AccountOut, CalendarOut, EventOut, StatusOut
+from . import client, importing, repository
+from .models import GoogleAccount, GoogleCalendar, GoogleImport
+from .schemas import AccountOut, CalendarOut, StatusOut
 
 STATE_SECONDS = 15 * 60  # to pick an account and agree on Google's page
 QUICK_SECONDS = 10  # while someone waits; the app gives up on a call after 15
@@ -64,8 +62,11 @@ async def connect(db: AsyncSession, member: Member, code: str) -> str:
     return "connected"
 
 
-async def disconnect(db: AsyncSession, account: GoogleAccount) -> None:
-    """Forget the account and its events, and give up the access at Google."""
+async def disconnect(db: AsyncSession, account: GoogleAccount, remove: bool = False) -> None:
+    """Forget the account and give up the access at Google. Imported items stay unless remove is set."""
+    if remove:
+        for calendar in account.calendars:
+            await importing.remove_items(db, calendar.id)
     refresh_token, email = decrypt(account.refresh_token), account.email
     await db.delete(account)
     await db.commit()
@@ -94,6 +95,7 @@ def _name(calendar: GoogleCalendar, member_name: str) -> str:
 async def overview(db: AsyncSession, caller: Caller) -> StatusOut:
     settings = get_settings()
     accounts = []
+    counts = await repository.import_counts(db, caller.household_id)
     for account, member in await repository.list_accounts(db, caller.household_id):
         mine = member.id == caller.member_id
         accounts.append(AccountOut(
@@ -101,7 +103,7 @@ async def overview(db: AsyncSession, caller: Caller) -> StatusOut:
             email=account.email if mine else None,
             needs_reconnect=account.needs_reconnect, synced_at=account.synced_at,
             calendars=[
-                CalendarOut(id=c.id, name=_name(c, member.name), color=c.color, shown=c.shown)
+                CalendarOut(id=c.id, name=_name(c, member.name), color=c.color, shown=c.shown, imported=counts.get(c.id, {}))
                 for c in sorted(account.calendars, key=lambda c: (not c.is_primary, c.name.lower()))
                 if mine or c.shown
             ],
@@ -109,85 +111,24 @@ async def overview(db: AsyncSession, caller: Caller) -> StatusOut:
     return StatusOut(ready=settings.google_ready, app_url=settings.public_url, accounts=accounts)
 
 
-async def events(db: AsyncSession, household_id: uuid.UUID, start: dt.date, end: dt.date) -> list[EventOut]:
-    """One row per event per day. An event in several shown calendars comes once, naming each of them."""
-    found: dict[tuple, tuple[GoogleEvent, str | None, list[str]]] = {}
-    for event, calendar, member_name in await repository.list_events(db, household_id, start, end):
-        # The title is part of the match so that a private copy ("Busy") never hides a shared one.
-        key = (event.ical_uid, event.starts_on, event.start_time, event.title)
-        _, _, names = found.setdefault(key, (event, calendar.color, []))
-        name = _name(calendar, member_name)
-        if name not in names:
-            names.append(name)
-    out = []
-    for event, color, names in found.values():
-        day = max(event.starts_on, start)
-        while day <= min(event.ends_on, end):
-            out.append(EventOut(
-                id=f"google:{event.id}:{day}", date=day, time=event.start_time if day == event.starts_on else None,
-                title=event.title, where=event.where, notes=event.notes, color=color, url=event.url, calendars=names,
-            ))
-            day += dt.timedelta(days=1)
-    return out
-
-
-async def show(db: AsyncSession, caller: Caller, calendar_id: uuid.UUID, shown: bool) -> None:
+async def show(db: AsyncSession, caller: Caller, calendar_id: uuid.UUID, shown: bool, remove: bool = False) -> None:
+    """Start or stop importing a calendar. What it already brought in stays unless remove is set."""
     calendar = await repository.member_calendar(db, caller.household_id, caller.member_id, calendar_id)
     if calendar is None:
         raise HTTPException(status.HTTP_404_NOT_FOUND, "Calendar not found")
     calendar.shown = shown
     if not shown:
-        await db.execute(delete(GoogleEvent).where(GoogleEvent.calendar_id == calendar.id))
+        if remove:
+            await importing.remove_items(db, calendar.id)
+        # The rest is the household's own from here on.
+        await db.execute(update(GoogleImport).where(GoogleImport.calendar_id == calendar.id).values(calendar_id=None))
     account_id = calendar.account_id
     await db.commit()
     if shown:
         await sync_account(db, account_id, QUICK_SECONDS)
 
 
-# --- copying ---
-
-
-def window(today: dt.date) -> tuple[dt.date, dt.date]:
-    """The days copied: last year, this year and next year (end not included)."""
-    # A day more on each side covers every time zone, since Google is asked in UTC.
-    return dt.date(today.year - 1, 1, 1) - dt.timedelta(days=1), dt.date(today.year + 2, 1, 1) + dt.timedelta(days=1)
-
-
-def _text(value: str) -> str:
-    """Google keeps descriptions as HTML once they have a link or a list in them."""
-    if re.search(r"<\w+[^>]*>", value):
-        value = re.sub(r"(?i)<br\s*/?>|</(p|div|li|ul|ol)>", "\n", value)
-        value = re.sub(r"</?\w[^>]*>", "", value)
-    return re.sub(r"\n{3,}", "\n\n", html.unescape(value)).strip()
-
-
-def read_event(raw: dict[str, Any], zone: ZoneInfo) -> dict[str, Any] | None:
-    """The columns for one Google event, or None for one that doesn't belong on the household's calendar."""
-    if raw.get("status") == "cancelled" or raw.get("eventType") in ("workingLocation", "focusTime"):
-        return None
-    if any(a.get("self") and a.get("responseStatus") == "declined" for a in raw.get("attendees", [])):
-        return None
-    start, end = raw["start"], raw["end"]
-    if "date" in start:
-        first, last = dt.date.fromisoformat(start["date"]), dt.date.fromisoformat(end["date"]) - dt.timedelta(days=1)
-        start_time = end_time = None
-    else:
-        begins = dt.datetime.fromisoformat(start["dateTime"]).astimezone(zone)
-        ends = dt.datetime.fromisoformat(end["dateTime"]).astimezone(zone)
-        # Ending at midnight means it doesn't reach into that day.
-        first, last = begins.date(), (ends - dt.timedelta(microseconds=1)).date()
-        start_time, end_time = begins.time(), ends.time()
-    private = raw.get("visibility") in ("private", "confidential")
-    link = raw.get("htmlLink", "")
-    return {
-        "google_id": raw["id"], "ical_uid": raw.get("iCalUID", raw["id"]),
-        "starts_on": first, "ends_on": max(first, last), "start_time": start_time, "end_time": end_time,
-        # Private in Google stays private here: the household sees that the time is taken, not why.
-        "title": "Busy" if private else (raw.get("summary", "").strip() or "(No title)")[:200],
-        "where": "" if private else raw.get("location", "").strip()[:255],
-        "notes": "" if private else _text(raw.get("description", "")),
-        "url": link if not private and urlsplit(link).scheme == "https" else "",
-    }
+# --- importing ---
 
 
 def _update_calendars(account: GoogleAccount, found: list[dict[str, Any]]) -> None:
@@ -202,32 +143,14 @@ def _update_calendars(account: GoogleAccount, found: list[dict[str, Any]]) -> No
     account.calendars = keep
 
 
-async def _update_events(
-    db: AsyncSession, household_id: uuid.UUID, calendar: GoogleCalendar, found: list[dict[str, Any]], zone: ZoneInfo
-) -> None:
-    """Match the copied events to Google's, keeping rows (and so ids) that are still there."""
-    gone = {e.google_id: e for e in await db.scalars(select(GoogleEvent).where(GoogleEvent.calendar_id == calendar.id))}
-    # By id, in case an event moved between pages while they were being read.
-    rows = {row["google_id"]: row for raw in found if (row := read_event(raw, zone))}
-    for google_id, row in rows.items():
-        event = gone.pop(google_id, None)
-        if event is None:
-            db.add(GoogleEvent(household_id=household_id, calendar_id=calendar.id, **row))
-        else:
-            for k, v in row.items():
-                setattr(event, k, v)
-    for event in gone.values():
-        await db.delete(event)
-
-
 async def sync_account(db: AsyncSession, account_id: uuid.UUID, seconds: float = SLOW_SECONDS) -> bool:
-    """Copy the shown calendars from Google. If Google can't be reached, the last copy stays."""
+    """Import the ticked calendars. If Google can't be reached, nothing changes."""
     account = await db.get(GoogleAccount, account_id, populate_existing=True)
     if account is None:
         return False
     household = await db.get(Household, account.household_id)
     zone = ZoneInfo(household.timezone)
-    start, end = window(dt.datetime.now(zone).date())
+    start, end = importing.window(dt.datetime.now(zone).date())
     stored = account.refresh_token
     shown = {c.google_id for c in account.calendars if c.shown}
     await db.commit()  # don't hold a database connection while Google answers
@@ -250,7 +173,9 @@ async def sync_account(db: AsyncSession, account_id: uuid.UUID, seconds: float =
     except (client.GoogleError, TimeoutError):
         return False
 
-    # Locked, because the worker and someone in Settings may be copying the same account.
+    # Locked, because the worker and someone in Settings may be importing at once, and two members'
+    # calendars can hold the same entry.
+    await db.scalar(select(Household.id).where(Household.id == household.id).with_for_update(key_share=True))
     account = await db.get(GoogleAccount, account_id, populate_existing=True, with_for_update=True)
     if account is None or account.refresh_token != stored:
         await db.commit()
@@ -261,11 +186,16 @@ async def sync_account(db: AsyncSession, account_id: uuid.UUID, seconds: float =
         return False
     _update_calendars(account, calendars)
     await db.flush()
-    for calendar in account.calendars:
-        if calendar.shown and calendar.google_id in copies:
-            await _update_events(db, account.household_id, calendar, copies[calendar.google_id], zone)
-    account.synced_at = utcnow()
-    await db.commit()
+    owner = await db.get(Member, account.member_id)
+    try:
+        for calendar in account.calendars:
+            if calendar.shown and calendar.google_id in copies:
+                await importing.import_calendar(db, calendar, owner, copies[calendar.google_id], zone)
+        account.synced_at = utcnow()
+        await db.commit()
+    except StaleDataError:  # someone deleted an item halfway through
+        await db.rollback()
+        return False
     return True
 
 

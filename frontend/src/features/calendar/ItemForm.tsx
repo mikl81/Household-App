@@ -109,8 +109,10 @@ export function ItemForm({ item, date, type }: Props) {
     const errs: Partial<Record<Field, string>> = {};
     if (!title) errs.title = bill ? 'Name the bill, like "Water bill".' : 'Give it a title.';
     if (!f.date) errs.date = bill ? 'Pick the date it is due.' : 'Pick a date.';
-    if (bill && (cents === null || cents <= 0)) errs.amount = 'Enter the amount due, like 89.99.';
-    if (bill && !f.category) errs.category = 'Pick the budget this bill comes out of.';
+    // An imported bill can be saved while its amount or category is still unknown.
+    const amountLater = !!item?.source && !f.amount.trim();
+    if (bill && !amountLater && (cents === null || cents <= 0)) errs.amount = 'Enter the amount due, like 89.99.';
+    if (bill && !f.category && !item?.source) errs.category = 'Pick the budget this bill comes out of.';
     if (!editing && f.repeat !== 'none' && f.until < f.date) errs.until = 'The last date has to be on or after the first.';
     setErrors(errs);
     const bad = (['title', 'date', 'amount', 'category', 'until'] as Field[]).find((k) => errs[k]);
@@ -122,7 +124,7 @@ export function ItemForm({ item, date, type }: Props) {
     const base = { title, type: f.type, notes: f.notes.trim(), color: f.color, picture: f.type === 'chore' ? f.picture : undefined };
     // A bill's Who is its category, so lists that show "who" read sensibly for bills too.
     const data = bill
-      ? { ...base, time: '', who: f.category, where: '', amount: cents ?? 0, category: f.category }
+      ? { ...base, time: '', who: f.category, where: '', amount: cents ?? undefined, category: f.category }
       : { ...base, time: from24(f.time), who: f.who.join(', '), where: f.where.trim(), amount: undefined, category: undefined };
     const dates = editing ? [f.date] : occurrences(f.date, f.until, f.repeat);
     setSaving(true);
@@ -136,7 +138,7 @@ export function ItemForm({ item, date, type }: Props) {
     formDirty.current = false;
     if (!f.date.startsWith(monthKey(month))) setDay(f.date);
     setDialog(null);
-    const when = bill ? `${money2(cents ?? 0)} due ${shortDay(f.date)}` : `${shortDay(f.date)}${data.time ? ` at ${data.time}` : ''}`;
+    const when = bill ? `${cents === null ? '' : `${money2(cents)} `}due ${shortDay(f.date)}` : `${shortDay(f.date)}${data.time ? ` at ${data.time}` : ''}`;
     const repeated = dates.length > 1 ? `, ${dates.length} times until ${shortDay(dates[dates.length - 1])}` : '';
     toast({ type: f.type, title: editing ? 'Changes saved' : bill ? 'Bill added' : `${TYPES[f.type].name} added`, body: `${title} · ${when}${repeated}` });
   };

@@ -82,10 +82,10 @@ Tailscale admin console (or share just this machine with them).
   back on its own once Docker is running. Tailscale starts with Windows by default.
 - Windows Update restarts are fine: everything comes back after you sign in.
 
-## 7. Show Google Calendar events (optional)
+## 7. Import from Google Calendar (optional)
 
-The app can show events from people's Google calendars. It only asks Google for
-permission to read. You register the app with Google once; then each person
+The app can import entries from people's Google calendars and save them as its own
+events, tasks, errands, chores and bills. It only asks Google for permission to read. You register the app with Google once; then each person
 connects their own account in Settings.
 
 You need your `https://….ts.net` address from step 4. Google accepts only an
@@ -122,7 +122,7 @@ exact match, so use it the same way everywhere, with no slash at the end.
 
 Google warns that it hasn't verified the app. That is expected for an app you
 registered yourself: choose to continue, and leave both permissions ticked. Then
-tick the calendars everyone at home should see.
+tick the calendars to import. Everyone at home sees what they bring in.
 
 - `redirect_uri_mismatch`: the address in step 5 and `HH_PUBLIC_URL` differ. A
   change at Google can take from five minutes to a few hours to work.
@@ -130,7 +130,7 @@ tick the calendars everyone at home should see.
   Calendar API from step 2 is off.
 - Connecting from the Home Screen app on an iPad may end in "You weren't signed in"
   if the iPad opens Google's page in a separate browser. Connect from a browser on
-  the PC or phone instead; the events then show on every device.
+  the PC or phone instead; the entries then show on every device.
 - Keep `HH_SECRET_KEY` the same. It protects the stored Google access, so after
   changing it everyone has to connect again.
 

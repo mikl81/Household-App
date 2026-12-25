@@ -36,13 +36,14 @@ class Item(IdMixin, HouseholdScoped, TimestampMixin, Base):
     """One thing on one day: an event, task, errand, chore or bill.
 
     A repeating item is one row per date; the rows share series_id.
-    Bills need amount_cents and category_id; only chores have a picture.
+    Bills need amount_cents and category_id, except imported ones until someone fills them in;
+    only chores have a picture.
     """
 
     __tablename__ = "items"
     __table_args__ = (
         CheckConstraint(
-            "(type = 'bill') = (amount_cents IS NOT NULL AND category_id IS NOT NULL)", name="bill_fields"
+            "type = 'bill' OR (amount_cents IS NULL AND category_id IS NULL)", name="bill_fields"
         ),
         CheckConstraint("picture IS NULL OR type = 'chore'", name="chore_picture"),
         Index("ix_items_household_id_date", "household_id", "date"),
@@ -63,6 +64,8 @@ class Item(IdMixin, HouseholdScoped, TimestampMixin, Base):
     category_id: Mapped[uuid.UUID | None] = mapped_column(
         Uuid, ForeignKey("categories.id", ondelete="RESTRICT"), nullable=True, index=True
     )
+
+    source: Mapped[str | None] = mapped_column(String(20), nullable=True)  # "google" if imported from there
 
     people: Mapped[list["ItemPerson"]] = relationship(
         cascade="all, delete-orphan", lazy="selectin", order_by="ItemPerson.position"
