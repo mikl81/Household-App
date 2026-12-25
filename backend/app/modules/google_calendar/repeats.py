@@ -22,6 +22,8 @@ def describe(recurrence: list[str] | None) -> str:
             return "Every weekday"
         names = [DAYS[d] for d in chosen]
         return f"{every} on {', '.join(names[:-1])} and {names[-1]}" if len(names) > 1 else every
+    if unit == "month" and n == "1" and (len(days) > 1 or "," in parts.get("BYMONTHDAY", "")) and "BYSETPOS" not in parts:
+        return "Several times a month"
     if unit == "month" and len(days) == 1:
         place = PLACES.get(days[0][:-2].lstrip("+") or parts.get("BYSETPOS", ""))
         day = DAYS.get(days[0][-2:])

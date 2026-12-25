@@ -213,7 +213,8 @@ function useHouseholdStore() {
       updateItem,
       deleteItem: (id: string, later = false) =>
         save(
-          () => remove(`calendar/items/${id}?series=${later}`),
+          // If the item is already gone, the server left the later dates alone, so that isn't a success.
+          () => (later ? api('DELETE', `${base}/calendar/items/${id}?series=true`) : remove(`calendar/items/${id}`)),
           (d) => {
             const hit = covers(d.items, id, later);
             return { ...d, items: d.items.filter((r) => !hit(r)) };

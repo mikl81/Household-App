@@ -149,12 +149,13 @@ export function ItemForm({ item, date, type }: Props) {
 
   const remove = () => {
     if (!item) return;
-    void deleteItem(item.id, later);
     formDirty.current = false;
     setDialog({ kind: 'day', date: item.date });
     const { id: _id, ...rest } = item;
-    // Putting back every date isn't offered; the button said how far it goes.
-    toast({ type: item.type, title: 'Deleted', body: `${item.title}${later ? `, from ${shortDay(item.date)} on` : ''}`, undo: later ? undefined : () => addItem(rest) });
+    void deleteItem(item.id, later).then((ok) => {
+      // Putting back every date isn't offered; the button said how far it goes.
+      if (ok) toast({ type: item.type, title: 'Deleted', body: `${item.title}${later ? `, from ${shortDay(item.date)} on` : ''}`, undo: later ? undefined : () => addItem(rest) });
+    });
   };
 
   const err = (k: Field) =>

@@ -169,8 +169,8 @@ async def sync_account(db: AsyncSession, account_id: uuid.UUID, seconds: float =
             for raw in calendars:
                 if raw["id"] in shown:
                     copies[raw["id"]] = await client.list_events(access, raw["id"], start, end)
-                    if any("recurringEventId" in event for event in copies[raw["id"]]):
-                        rules[raw["id"]] = await client.list_repeats(access, raw["id"], start, end)
+                    repeating = {e["recurringEventId"] for e in copies[raw["id"]] if "recurringEventId" in e}
+                    rules[raw["id"]] = await client.list_repeats(access, raw["id"], repeating, start, end)
     except client.NotConnected:
         refused = True
     except (client.GoogleError, TimeoutError):

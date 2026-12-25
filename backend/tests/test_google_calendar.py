@@ -38,6 +38,7 @@ class FakeGoogle:
         self.revoked, self.refuse, self.down = [], False, False
         self.page = 2
         self.rules = {}  # a repeating event's id -> its recurrence
+        self.old_rules = {}  # the same, for ones Google leaves out when asked from a date on
 
     def __call__(self, req: httpx.Request) -> httpx.Response:
         if self.down:
@@ -60,7 +61,8 @@ class FakeGoogle:
             ]})
         calendar = unquote(re.search(r"/calendars/(.+)/events$", path)[1])
         if req.url.params["singleEvents"] == "false":
-            return httpx.Response(200, json={"items": [{"id": "single"}, *({"id": k, "recurrence": v} for k, v in self.rules.items())]})
+            rules = self.rules | ({} if "timeMin" in req.url.params else self.old_rules)
+            return httpx.Response(200, json={"items": [{"id": "single"}, *({"id": k, "recurrence": v} for k, v in rules.items())]})
         rows, at = self.events[calendar], int(req.url.params.get("pageToken", 0))
         more = {"nextPageToken": str(at + self.page)} if at + self.page < len(rows) else {}
         return httpx.Response(200, json={"items": rows[at:at + self.page], **more})
@@ -328,7 +330,7 @@ async def test_items_imported_before_repeats_were_known(owner, fake):
     await edit(owner, second, type="chore", done=True)
     await owner.delete(f"h/calendar/items/{third['id']}")
 
-    fake.rules = {"s": ["RRULE:FREQ=WEEKLY;INTERVAL=2"]}
+    fake.old_rules = {"s": ["RRULE:FREQ=WEEKLY;INTERVAL=2"]}
     await sync(owner)
     after = (await owner.get(url[0], params=url[1])).json()
     assert [i["id"] for i in after] == [before[n]["id"] for n in (0, 1, 3)]
@@ -343,6 +345,7 @@ async def test_items_imported_before_repeats_were_known(owner, fake):
     ("FREQ=MONTHLY", "Every month"), ("FREQ=MONTHLY;BYDAY=2TU", "Every month on the 2nd Tuesday"),
     ("FREQ=MONTHLY;BYDAY=-1FR", "Every month on the last Friday"), ("FREQ=MONTHLY;BYDAY=TU;BYSETPOS=3", "Every month on the 3rd Tuesday"),
     ("FREQ=MONTHLY;INTERVAL=3;BYMONTHDAY=15", "Every 3 months"), ("FREQ=MONTHLY;BYMONTHDAY=-1", "Every month on the last day"),
+    ("FREQ=MONTHLY;BYDAY=1MO,3MO", "Several times a month"), ("FREQ=MONTHLY;BYMONTHDAY=1,15", "Several times a month"),
     ("FREQ=YEARLY", "Every year"), ("FREQ=HOURLY", "Yes"),
 ])
 def test_repeats_in_words(rule, words):
