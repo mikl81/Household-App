@@ -1,4 +1,4 @@
-import { to24, type DayKey } from '../lib/dates';
+import { addDays, to24, type DayKey } from '../lib/dates';
 import { TYPE_ORDER } from './constants';
 import { INCOME, type BudgetPlan, type Budgets, type Item, type Transaction } from './types';
 
@@ -57,6 +57,31 @@ export function billsToCome(items: Item[], tx: Transaction[], mk: string): Item[
       return n < 0;
     });
 }
+
+/** How far from its day pay can arrive, and by how much it can differ before nobody is asked. As in the backend. */
+const PAY_DAYS = 5;
+const PAY_CLOSE = 0.05;
+/** Income that hasn't been received stops being listed after this. */
+export const LATE_INCOME_DAYS = 30;
+
+/**
+ * The income in the Budget that this paycheck is (same amount, around that day), or else one that
+ * could be it because the amount is close. One already taken by another paycheck doesn't count.
+ */
+export function payFound(pay: Item, amount: number | undefined, items: Item[], tx: Transaction[], today: DayKey): { same?: Transaction; close?: Transaction } {
+  if (amount == null || amount <= 0) return {};
+  const from = addDays(pay.date < today ? pay.date : today, -PAY_DAYS);
+  const to = addDays(pay.date, PAY_DAYS);
+  const taken = new Set(items.map((i) => i.transaction).filter(Boolean));
+  const away = (t: Transaction) => Math.abs(Date.parse(t.date) - Date.parse(pay.date));
+  const found = tx.filter((t) => t.category === INCOME && t.date >= from && t.date <= to && !taken.has(t.id)).sort((a, b) => away(a) - away(b));
+  const same = found.find((t) => t.amount === amount);
+  return same ? { same } : { close: found.find((t) => Math.abs(t.amount - amount) <= amount * PAY_CLOSE) };
+}
+
+/** Income in a month that hasn't been received, leaving out what the Budget already has. */
+export const incomeToCome = (items: Item[], tx: Transaction[], mk: string, today: DayKey) =>
+  items.filter((i) => i.type === 'income' && !i.done && i.date.startsWith(mk) && !payFound(i, i.amount, items, tx, today).same);
 
 export const EVERYONE = /^(everyone|all)$/i;
 /** The names in an item's Who: "Michael, Jordan" -> ["Michael", "Jordan"]. */

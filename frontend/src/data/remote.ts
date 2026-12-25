@@ -50,6 +50,8 @@ export interface RemoteItem {
   source: 'google' | null;
   series_id: string | null;
   repeats: string | null;
+  transaction_id: string | null;
+  made_transaction: boolean;
   people: { name: string }[];
 }
 
@@ -66,6 +68,9 @@ export function toItem(r: RemoteItem, categories: RemoteCategory[]): Item {
     return { ...base, time: '', who: category, amount: r.amount_cents ?? undefined, category };
   }
   const who = [...(r.everyone ? ['Everyone'] : []), ...r.people.map((p) => p.name)].join(', ');
+  if (r.type === 'income') {
+    return { ...base, time: '', who, amount: r.amount_cents ?? undefined, transaction: r.transaction_id ?? undefined, madeTransaction: r.made_transaction };
+  }
   return { ...base, time: from24(r.time ?? ''), who, picture: r.picture ?? undefined };
 }
 
@@ -81,6 +86,8 @@ export function fromItem(c: Partial<Item>, categoryId: (name: string) => string 
   if (c.source !== undefined) out.source = c.source;
   if (c.series !== undefined) out.series_id = c.series;
   if (c.repeats !== undefined) out.repeats = c.repeats;
+  if (c.transaction !== undefined) out.transaction_id = c.transaction;
+  if (c.madeTransaction !== undefined) out.made_transaction = c.madeTransaction;
   if (c.done !== undefined) out.done = c.done;
   if (c.time !== undefined) out.time = to24(c.time) || null;
   if ('picture' in c) out.picture = c.picture ?? null;

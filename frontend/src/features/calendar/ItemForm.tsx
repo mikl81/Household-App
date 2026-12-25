@@ -49,7 +49,7 @@ type Field = 'title' | 'date' | 'amount' | 'category' | 'until';
 /**
  * Add or edit anything on the calendar. The essentials come first (what, which kind, when, who
  * or how much); Where, Notes and Colour wait behind "More details". A bill trades Time and Who
- * for an amount and a budget category.
+ * for an amount and a budget category; income trades Time for an amount.
  */
 export function ItemForm({ item, date, type }: Props) {
   const { addItem, updateItem, deleteItem, members, categories } = useHousehold();
@@ -86,6 +86,8 @@ export function ItemForm({ item, date, type }: Props) {
     if (k in errors) setErrors((e) => ({ ...e, [k]: undefined }));
   };
   const bill = f.type === 'bill';
+  const income = f.type === 'income';
+  const hasAmount = bill || income;
 
   // Tell the dialog host about unsaved typing, so a stray tap outside asks before discarding it.
   const dirty = JSON.stringify(f) !== JSON.stringify(initial);
@@ -109,11 +111,11 @@ export function ItemForm({ item, date, type }: Props) {
     const title = f.title.trim();
     const cents = parseCents(f.amount);
     const errs: Partial<Record<Field, string>> = {};
-    if (!title) errs.title = bill ? 'Name the bill, like "Water bill".' : 'Give it a title.';
-    if (!f.date) errs.date = bill ? 'Pick the date it is due.' : 'Pick a date.';
-    // An imported bill can be saved while its amount or category is still unknown.
+    if (!title) errs.title = bill ? 'Name the bill, like "Water bill".' : income ? 'Name it, like "Paycheck".' : 'Give it a title.';
+    if (!f.date) errs.date = bill ? 'Pick the date it is due.' : income ? 'Pick the date you expect it.' : 'Pick a date.';
+    // An imported bill or paycheck can be saved while its amount or category is still unknown.
     const amountLater = !!item?.source && !f.amount.trim();
-    if (bill && !amountLater && (cents === null || cents <= 0)) errs.amount = 'Enter the amount due, like 89.99.';
+    if (hasAmount && !amountLater && (cents === null || cents <= 0)) errs.amount = bill ? 'Enter the amount due, like 89.99.' : 'Enter the amount you expect, like 2500.';
     if (bill && !f.category && !item?.source) errs.category = 'Pick the budget this bill comes out of.';
     if (!editing && f.repeat !== 'none' && f.until < f.date) errs.until = 'The last date has to be on or after the first.';
     setErrors(errs);
@@ -127,7 +129,9 @@ export function ItemForm({ item, date, type }: Props) {
     // A bill's Who is its category, so lists that show "who" read sensibly for bills too.
     const data = bill
       ? { ...base, time: '', who: f.category, where: '', amount: cents ?? undefined, category: f.category }
-      : { ...base, time: from24(f.time), who: f.who.join(', '), where: f.where.trim(), amount: undefined, category: undefined };
+      : income
+        ? { ...base, time: '', who: f.who.join(', '), where: '', amount: cents ?? undefined, category: undefined }
+        : { ...base, time: from24(f.time), who: f.who.join(', '), where: f.where.trim(), amount: undefined, category: undefined };
     // The other dates may have changes of their own, so they only get what was changed here.
     const changed = Object.fromEntries(Object.entries({ ...data, date: f.date }).filter(([k, v]) => v !== item?.[k as keyof Item])) as Partial<Item>;
     const dates = editing ? [f.date] : occurrences(f.date, f.until, f.repeat);
@@ -142,7 +146,8 @@ export function ItemForm({ item, date, type }: Props) {
     formDirty.current = false;
     if (!f.date.startsWith(monthKey(month))) setDay(f.date);
     setDialog(null);
-    const when = bill ? `${cents === null ? '' : `${money2(cents)} `}due ${shortDay(f.date)}` : `${shortDay(f.date)}${data.time ? ` at ${data.time}` : ''}`;
+    const when = bill ? `${cents === null ? '' : `${money2(cents)} `}due ${shortDay(f.date)}`
+      : income ? `${cents === null ? '' : `${money2(cents)} `}expected ${shortDay(f.date)}` : `${shortDay(f.date)}${data.time ? ` at ${data.time}` : ''}`;
     const repeated = dates.length > 1 ? `, ${dates.length} times until ${shortDay(dates[dates.length - 1])}` : '';
     toast({ type: f.type, title: editing ? 'Changes saved' : bill ? 'Bill added' : `${TYPES[f.type].name} added`, body: `${title} · ${when}${later ? ' and later dates' : repeated}` });
   };
@@ -183,24 +188,25 @@ export function ItemForm({ item, date, type }: Props) {
         </fieldset>
         <label className="full">
           Title
-          <input id="f-title" value={f.title} onChange={(e) => set('title', e.target.value)} placeholder={bill ? 'e.g. Water bill' : "e.g. Grandma's birthday dinner"} maxLength={200} autoFocus {...invalid('title')} />
+          <input id="f-title" value={f.title} onChange={(e) => set('title', e.target.value)} placeholder={bill ? 'e.g. Water bill' : income ? 'e.g. Paycheck' : "e.g. Grandma's birthday dinner"} maxLength={200} autoFocus {...invalid('title')} />
           {err('title')}
         </label>
         <label>
-          {bill ? 'Due date' : 'Date'}
+          {bill ? 'Due date' : income ? 'Expected on' : 'Date'}
           <input id="f-date" type="date" value={f.date} onChange={(e) => set('date', e.target.value)} {...invalid('date')} />
           {err('date')}
         </label>
-        {bill ? (
-          <>
+        {hasAmount && (
             <label>
-              Amount due
+              {bill ? 'Amount due' : 'Expected amount'}
               <span className="money-in">
                 <span aria-hidden="true">$</span>
                 <input id="f-amount" value={f.amount} onChange={(e) => set('amount', e.target.value)} inputMode="decimal" placeholder="0.00" {...invalid('amount')} />
               </span>
               {err('amount')}
             </label>
+        )}
+        {bill ? (
             <label className="full">
               Budget category
               <select id="f-category" value={f.category} onChange={(e) => set('category', e.target.value)} {...invalid('category')}>
@@ -213,17 +219,18 @@ export function ItemForm({ item, date, type }: Props) {
               </select>
               {err('category')}
             </label>
-          </>
         ) : (
           <>
-            <label>
-              <span>
-                Time <span className="opt">(optional)</span>
-              </span>
-              <input type="time" value={f.time} onChange={(e) => set('time', e.target.value)} />
-            </label>
+            {!income && (
+              <label>
+                <span>
+                  Time <span className="opt">(optional)</span>
+                </span>
+                <input type="time" value={f.time} onChange={(e) => set('time', e.target.value)} />
+              </label>
+            )}
             <fieldset className="full whopick">
-              <legend>Who</legend>
+              <legend>{income ? <>Whose pay <span className="opt">(optional)</span></> : 'Who'}</legend>
               {[...people, EVERYONE].map((p) => (
                 <button type="button" key={p} aria-pressed={f.who.includes(p)} onClick={() => toggleWho(p)}>
                   {p}
@@ -269,9 +276,9 @@ export function ItemForm({ item, date, type }: Props) {
           </div>
         )}
         <details className="full more-details" open={hasDetails}>
-          <summary>More details: {bill ? 'notes and colour' : 'where, notes and colour'}</summary>
+          <summary>More details: {hasAmount ? 'notes and colour' : 'where, notes and colour'}</summary>
           <div className="form">
-            {!bill && (
+            {!hasAmount && (
               <label className="full">
                 Where
                 <input maxLength={255} value={f.where} onChange={(e) => set('where', e.target.value)} />

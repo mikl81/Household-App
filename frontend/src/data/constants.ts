@@ -6,10 +6,13 @@ export const TYPES: Record<ItemType, { name: string; color: string }> = {
   errand: { name: 'Errand', color: 'var(--c2)' },
   chore: { name: 'Chore', color: 'var(--c3)' },
   bill: { name: 'Bill due', color: 'var(--c8)' },
+  income: { name: 'Income', color: 'var(--c6)' },
 };
 export const TYPE_ORDER = Object.keys(TYPES) as ItemType[];
 export const CHECKABLE: ItemType[] = ['task', 'errand', 'chore'];
 export const isCheckable = (i: Item) => CHECKABLE.includes(i.type);
+/** The word for a ticked item: done, or what a tick means for money. */
+export const doneWord = (t: ItemType) => (t === 'bill' ? 'paid' : t === 'income' ? 'received' : 'done');
 export const itemColor = (i: Item) => i.color || TYPES[i.type].color;
 
 export const RAINBOW = (

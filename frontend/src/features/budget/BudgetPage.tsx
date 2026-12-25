@@ -1,12 +1,13 @@
 import { useState } from 'react';
 import { StatusPill, type Status } from '../../components/Status';
-import { billsToCome, budgetsIn, spentByCategory, sums } from '../../data/selectors';
+import { billsToCome, budgetsIn, incomeToCome, spentByCategory, sums } from '../../data/selectors';
 import { INCOME, type Category } from '../../data/types';
 import { monthKey, MONTHS } from '../../lib/dates';
 import { money } from '../../lib/money';
 import { useHousehold } from '../../state/household';
 import { useUi } from '../../state/ui';
 import { BillsCard } from './BillsCard';
+import { IncomeCard } from './IncomeCard';
 import { BudgetTable } from './BudgetTable';
 import { SpendingHeatMap } from './SpendingHeatMap';
 import { SpendingPie } from './SpendingPie';
@@ -27,6 +28,7 @@ export function BudgetPage() {
   const totalBudget = categories.reduce((a, c) => a + (budgets[c] ?? 0), 0);
   const totalSpent = categories.reduce((a, c) => a + spent[c], 0);
   const income = sums(transactions.filter((t) => t.date.startsWith(mk))).income;
+  const expected = past ? 0 : incomeToCome(items, transactions, mk, today).reduce((a, i) => a + (i.amount ?? 0), 0);
   const top = [...categories].sort((a, b) => spent[b] - spent[a])[0];
   const left = totalBudget - totalSpent;
   // A past month is judged on what was spent; this month and later also owe their unpaid bills.
@@ -73,11 +75,12 @@ export function BudgetPage() {
           <div><dt>Spent</dt><dd>{money(totalSpent)}</dd></div>
           {!past && <div><dt>Bills to come</dt><dd>{money(billsTotal)}</dd></div>}
           <div><dt>Income</dt><dd className="inc">{money(income)}</dd></div>
+          {expected > 0 && <div><dt>Income still expected</dt><dd>{money(expected)}</dd></div>}
         </dl>
       </div>
 
       <div className="bgrid">
-        <div className="a-bills"><BillsCard /></div>
+        <div className="a-bills"><BillsCard /><IncomeCard /></div>
         <div className="card a-budget">
           <h3>Monthly budget</h3>
           <p className="sub">Change any amount. It applies from {name} on, and earlier months stay the same. Tap a category to rename or remove it.</p>

@@ -1,12 +1,13 @@
+import { useState } from 'react';
 import { ChoreIcon, pictureOf } from '../../components/ChoreIcon';
 import { Avatar } from '../../components/People';
 import { Glyph, statusOf } from '../../components/Status';
 import { TypeIcon } from '../../components/TypeIcon';
-import { isCheckable, TYPE_ORDER, TYPES } from '../../data/constants';
-import { splitWho } from '../../data/selectors';
+import { doneWord, isCheckable, TYPE_ORDER, TYPES } from '../../data/constants';
+import { payFound, splitWho } from '../../data/selectors';
 import type { Item } from '../../data/types';
 import { hm, parseDay, relDay, shortDay } from '../../lib/dates';
-import { money2 } from '../../lib/money';
+import { money2, parseCents } from '../../lib/money';
 import { useHousehold } from '../../state/household';
 import { useUi } from '../../state/ui';
 import { useSetDone } from '../../state/useSetDone';
@@ -28,7 +29,7 @@ function Kind({ item }: { item: Item }) {
   const { setDialog } = useUi();
   return (
     <details className="kind">
-      <summary>From Google Calendar, sorted as {item.type === 'event' ? 'an event' : item.type === 'errand' ? 'an errand' : `a ${item.type}`}. Change it</summary>
+      <summary>From Google Calendar, sorted as {item.type === 'event' ? 'an event' : item.type === 'errand' ? 'an errand' : item.type === 'income' ? 'income' : `a ${item.type}`}. Change it</summary>
       <fieldset className="typepick">
         <legend className="sr-only">What is it?</legend>
         {TYPE_ORDER.map((t) => (
@@ -38,8 +39,9 @@ function Kind({ item }: { item: Item }) {
               name="kind"
               checked={item.type === t}
               onChange={async () => {
-                // A new bill usually needs an amount next, so the form follows.
-                if ((await updateItem(item.id, { type: t }, !!item.series)) && t === 'bill') setDialog({ kind: 'form', id: item.id });
+                // New bills and income usually need an amount next, so the form follows.
+                const asks = t === 'bill' || (t === 'income' && item.amount == null);
+                if ((await updateItem(item.id, { type: t }, !!item.series)) && asks) setDialog({ kind: 'form', id: item.id });
               }}
             />
             <TypeIcon type={t} size={20} />
@@ -52,9 +54,51 @@ function Kind({ item }: { item: Item }) {
   );
 }
 
+/** Marks income as received, for the amount that really arrived. */
+function Receive({ item }: { item: Item }) {
+  const { items, transactions } = useHousehold();
+  const { today } = useUi();
+  const setDone = useSetDone();
+  const [text, setText] = useState(item.amount == null ? '' : (item.amount / 100).toFixed(2));
+  const cents = parseCents(text);
+  const amount = cents !== null && cents > 0 ? cents : undefined;
+  const { same, close } = payFound(item, amount, items, transactions, today);
+  return (
+    <form
+      className="receive"
+      onSubmit={(e) => {
+        e.preventDefault();
+        if (amount && !close) setDone(item.id, true, { amount });
+      }}
+    >
+      <label>
+        Amount received
+        <span className="money-in">
+          <span aria-hidden="true">$</span>
+          <input value={text} onChange={(e) => setText(e.target.value)} inputMode="decimal" placeholder="0.00" />
+        </span>
+      </label>
+      {close && amount ? (
+        <div className="payask" role="group" aria-label="Is this the same pay?">
+          <p>The Budget already has <b>{money2(close.amount)}</b> of income on {shortDay(close.date)}: {close.description}. Is that this pay?</p>
+          <div className="row">
+            <button type="button" className="pri" onClick={() => setDone(item.id, true, { transaction: close.id })}>Yes, use it</button>
+            <button type="button" onClick={() => setDone(item.id, true, { amount, separate: true })}>No, add {money2(amount)}</button>
+          </div>
+        </div>
+      ) : (
+        <>
+          <button className="pri" disabled={!amount}>Mark as received</button>
+          <p className="note">{same ? `The Budget already has this on ${shortDay(same.date)}, so it won't be added again.` : 'This adds it to the Budget as income.'}</p>
+        </>
+      )}
+    </form>
+  );
+}
+
 /** One item, led by its answer: what kind, whose, and whether it is done, late or paid. */
 export function ItemDialog({ id }: { id: string }) {
-  const { items } = useHousehold();
+  const { items, transactions } = useHousehold();
   const { setDialog, today, now } = useUi();
   const setDone = useSetDone();
   const i = items.find((x) => x.id === id);
@@ -78,7 +122,9 @@ export function ItemDialog({ id }: { id: string }) {
   }
 
   const bill = i.type === 'bill';
+  const income = i.type === 'income';
   const checkable = isCheckable(i) || bill;
+  const tx = transactions.find((t) => t.id === i.transaction);
   const status = statusOf(i, today, hm(now));
   const people = bill ? [] : splitWho(i.who);
   const year = parseDay(i.date).getFullYear();
@@ -88,6 +134,8 @@ export function ItemDialog({ id }: { id: string }) {
     [
       ['When', `${/^(Today|Tomorrow|Yesterday)$/.test(rel) || rel.endsWith('ago') ? `${rel} · ` : ''}${date}${i.time ? ` · ${i.time}` : ''}`],
       ['Repeats', i.repeats ?? ''],
+      ['Expected', i.received != null && i.amount != null && i.received !== i.amount ? money2(i.amount) : ''],
+      ['In the Budget', !income || !i.done ? '' : tx ? `Yes, on ${shortDay(tx.date)}` : i.transaction ? 'Yes' : 'No'],
       ['Category', bill ? (i.category ?? '') : ''],
       ['Where', bill ? '' : i.where],
       ['Notes', i.notes],
@@ -111,8 +159,8 @@ export function ItemDialog({ id }: { id: string }) {
           <Glyph g={status.glyph} />
           {status.text}
         </span>
-        {bill && (i.amount != null ? (
-          <span className="iamount">{money2(i.amount)}</span>
+        {(bill || (income && (i.amount != null || i.done))) && (i.amount != null ? (
+          <span className="iamount">{money2(i.received ?? i.amount)}</span>
         ) : (
           <button onClick={() => setDialog({ kind: 'form', id: i.id })}>Add the amount</button>
         ))}
@@ -140,6 +188,7 @@ export function ItemDialog({ id }: { id: string }) {
         </dl>
       )}
 
+      {income && !i.done && <Receive key={`${i.id} ${i.amount}`} item={i} />}
       {checkable && !i.done && (
         <label className="itick">
           <input type="checkbox" checked={false} onChange={() => setDone(i.id, true)} />
@@ -150,9 +199,9 @@ export function ItemDialog({ id }: { id: string }) {
       <div className="row iactions">
         <button onClick={() => setDialog({ kind: 'form', id: i.id })}>Edit</button>
         <button onClick={() => setDialog({ kind: 'day', date: i.date })}>Whole day, {shortDay(i.date).split(',')[0]}</button>
-        {checkable && i.done && (
+        {(checkable || income) && i.done && (
           <button className="ghost undo" onClick={() => setDone(i.id, false)}>
-            {bill ? 'Not paid after all' : 'Not done after all'}
+            {`Not ${doneWord(i.type)} after all`}
           </button>
         )}
       </div>

@@ -1,6 +1,6 @@
 import type { DayKey } from '../lib/dates';
 
-export type ItemType = 'event' | 'task' | 'errand' | 'chore' | 'bill';
+export type ItemType = 'event' | 'task' | 'errand' | 'chore' | 'bill' | 'income';
 
 export interface Item {
   id: string;
@@ -15,8 +15,9 @@ export interface Item {
   /** A colour picked on the wheel, or null for the type's colour. */
   color: string | null;
   done: boolean;
-  /** Bills only: amount due in cents and budget category. An imported bill may still be waiting for either. */
+  /** Bills and income: the amount due or expected, in cents. An imported one may still be waiting for it. */
   amount?: number;
+  /** Bills only: the budget category. An imported bill may still be waiting for it. */
   category?: Category;
   /** Chores only: a picture chosen by hand; otherwise it is guessed from the title. */
   picture?: ChorePicture;
@@ -26,6 +27,11 @@ export interface Item {
   series?: string;
   /** How it repeats, such as "Every week". */
   repeats?: string;
+  /** Income that was received: its transaction, unless it isn't in the Budget, and whether ticking it added that. */
+  transaction?: string;
+  madeTransaction?: boolean;
+  /** What arrived, in cents, when that is known. `amount` stays what was expected. */
+  received?: number;
 }
 
 export type ChorePicture = 'clean' | 'trash' | 'laundry' | 'dishes' | 'plants' | 'vacuum' | 'bathroom' | 'pet' | 'bed' | 'cooking';
