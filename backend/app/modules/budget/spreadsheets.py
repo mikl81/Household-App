@@ -252,6 +252,9 @@ def _csv_rows(data: bytes) -> list[tuple]:
     try:
         text = data.decode(encoding)
     except UnicodeDecodeError:
+        # Real UTF-8 letters around the bad bytes mean a damaged file, not another encoding.
+        if encoding == "utf-16" or not data.decode(encoding, errors="ignore").isascii():
+            raise SheetError("Some letters in that CSV file are damaged. Save it again as CSV UTF-8.") from None
         text = data.decode("cp1252", errors="replace")  # Excel's plain "CSV" on Windows
     if "\0" in text:
         raise SheetError("That isn't an Excel or CSV file.")
@@ -268,15 +271,18 @@ def read_file(data: bytes) -> ReadFile:
     out = ReadFile()
     if data.startswith(b"\xd0\xcf\x11\xe0"):
         raise SheetError("That is an old .xls file, or it has a password. Save it as .xlsx without a password.")
-    if data.startswith(b"PK"):
+    if data.startswith(b"PK\x03\x04"):
         try:
             with zipfile.ZipFile(io.BytesIO(data)) as z:
                 if sum(i.file_size for i in z.infolist()) > MAX_UNZIPPED_BYTES:
                     raise SheetError("That workbook is too big. Copy the rows into a new template.")
             book = load_workbook(io.BytesIO(data), read_only=True, data_only=True)
-            for sheet in book.worksheets:
-                sheet.reset_dimensions()  # some programs write the wrong size
-                _read_table(out, sheet.title, sheet.iter_rows(values_only=True, max_col=MAX_COLUMNS))
+            try:
+                for sheet in book.worksheets:
+                    sheet.reset_dimensions()  # some programs write the wrong size
+                    _read_table(out, sheet.title, sheet.iter_rows(values_only=True, max_col=MAX_COLUMNS))
+            finally:
+                book.close()
         except SheetError:
             raise
         except Exception:  # noqa: BLE001 - a damaged workbook can fail anywhere in the library
@@ -350,11 +356,11 @@ def template_xlsx(budget: BudgetRows) -> bytes:
     kinds = DataValidation(type="list", formula1='"Spending,Income,Refund"', allow_blank=True)
     # A suggestion only: a category can also be typed in and matched up after uploading.
     names = DataValidation(type="list", formula1="Budget!$A$2:$A$200", allow_blank=True, showErrorMessage=False)
-    kinds.add(f"C2:C{MAX_ROWS}")
-    names.add(f"D2:D{MAX_ROWS}")
+    kinds.add(f"C2:C{MAX_ROWS + 1}")
+    names.add(f"D2:D{MAX_ROWS + 1}")
     txs.add_data_validation(kinds)
     txs.add_data_validation(names)
-    for r in range(2, 502):
+    for r in range(2, MAX_ROWS + 2):
         sheet.cell(r, 2).number_format = "#,##0.00"
         sheet.cell(r, 3).number_format = "yyyy-mm"
         txs.cell(r, 1).number_format = "yyyy-mm-dd"

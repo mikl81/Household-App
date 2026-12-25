@@ -25,6 +25,8 @@ def _bad(code: int, msg: str) -> HTTPException:
 
 def category_name(name: str) -> str:
     name = name.strip()
+    if not name:
+        raise _bad(422, "Name the category first")
     if name.lower() == INCOME.lower():
         raise _bad(422, f"{INCOME} is already a choice")
     return name

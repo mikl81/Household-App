@@ -6,6 +6,7 @@ from zoneinfo import ZoneInfo
 import pytest
 from openpyxl import Workbook, load_workbook
 
+from app.core.config import get_settings
 from app.modules.budget import spreadsheets
 from app.modules.budget.spreadsheets import SheetError, read_cents, read_date, read_file, read_month
 
@@ -84,6 +85,7 @@ def test_csv_from_other_programs():
     (b"\x89PNG\x00\x00", "isn't an Excel or CSV"),
     (b"a,b\n1,2\n", "headings"),
     (TX_HEAD.encode(), "no filled-in rows"),
+    ((TX_HEAD + "2026-12-01,Café").encode() + b"\xff,,Fun,1\n", "damaged"),
     (b"Date,Date,Description,Category,Amount\n", "twice"),
     ((TX_HEAD + "2026-12-01,x,,Fun,1\n" * 2001).encode(), "more than 2,000"),
 ])
@@ -97,6 +99,20 @@ def test_a_broken_transactions_sheet_is_not_skipped_quietly():
     with pytest.raises(SheetError, match="Transactions sheet"):
         read_file(book(Budget=good, Transactions=[["Day", "What"], ["2026-12-01", "x"]]))
     assert read_file(book(Budget=good, Notes=[["hello"]])).ignored == ["Notes"]
+
+
+def test_a_csv_may_start_with_pk():
+    assert read_file(b"PK,Date,Description,Category,Amount\n1,2026-12-01,x,Fun,1\n").transactions[0].description == "x"
+
+
+def test_the_whole_template_is_formatted():
+    txs = load_workbook(io.BytesIO(spreadsheets.template_xlsx([])))["Transactions"]
+    assert txs.cell(spreadsheets.MAX_ROWS + 1, 1).number_format == "yyyy-mm-dd"
+
+
+async def test_too_big_a_file_names_the_limit(owner, monkeypatch):
+    monkeypatch.setattr(get_settings(), "max_upload_bytes", 2 * 1024 * 1024)
+    assert "2 MB" in (await _preview(owner, b"x" * (2 * 1024 * 1024 + 1), code=413))["detail"]
 
 
 async def test_templates_come_filled_in_and_change_nothing(owner):

@@ -132,7 +132,7 @@ async def preview_import(file: UploadFile = File(...), caller: Caller = Depends(
     limit = get_settings().max_upload_bytes
     data = await file.read(limit + 1)
     if len(data) > limit:
-        raise HTTPException(status.HTTP_413_REQUEST_ENTITY_TOO_LARGE, "That file is too big. The limit is 10 MB.")
+        raise HTTPException(status.HTTP_413_REQUEST_ENTITY_TOO_LARGE, f"That file is too big. The limit is {limit // (1024 * 1024)} MB.")
     return await importing.preview(db, caller, data)
 
 
