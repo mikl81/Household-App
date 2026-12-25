@@ -43,9 +43,9 @@ async def member_calendar(
 
 
 async def import_counts(db: AsyncSession, household_id: uuid.UUID) -> dict[uuid.UUID, dict[str, int]]:
-    """How many items each calendar has brought in, by kind."""
+    """How many items each calendar has brought in, by kind. A repeating one counts once."""
     q = (
-        select(GoogleImport.calendar_id, Item.type, func.count())
+        select(GoogleImport.calendar_id, Item.type, func.count(func.coalesce(Item.series_id, Item.id).distinct()))
         .join(Item, Item.id == GoogleImport.item_id)
         .where(GoogleImport.household_id == household_id, GoogleImport.calendar_id.is_not(None))
         .group_by(GoogleImport.calendar_id, Item.type)

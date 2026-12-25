@@ -77,6 +77,8 @@ export function ItemForm({ item, date, type }: Props) {
     [],
   );
   const [f, setF] = useState(initial);
+  /** For one date of a repeat: whether saving or deleting also covers the dates after it. */
+  const [later, setLater] = useState(false);
   const [saving, setSaving] = useState(false);
   const [errors, setErrors] = useState<Partial<Record<Field, string>>>({});
   const set = <K extends keyof typeof f>(k: K, v: (typeof f)[K]) => {
@@ -126,10 +128,12 @@ export function ItemForm({ item, date, type }: Props) {
     const data = bill
       ? { ...base, time: '', who: f.category, where: '', amount: cents ?? undefined, category: f.category }
       : { ...base, time: from24(f.time), who: f.who.join(', '), where: f.where.trim(), amount: undefined, category: undefined };
+    // The other dates may have changes of their own, so they only get what was changed here.
+    const changed = Object.fromEntries(Object.entries({ ...data, date: f.date }).filter(([k, v]) => v !== item?.[k as keyof Item])) as Partial<Item>;
     const dates = editing ? [f.date] : occurrences(f.date, f.until, f.repeat);
     setSaving(true);
     const ok = item
-      ? await updateItem(item.id, { ...data, date: f.date })
+      ? await updateItem(item.id, changed, later)
       : await addItem({ ...data, date: f.date, done: false }, f.repeat === 'none' ? undefined : { every: f.repeat, until: f.until });
     setSaving(false);
     // The form stays open with everything typed, so it can be tried again.
@@ -140,16 +144,18 @@ export function ItemForm({ item, date, type }: Props) {
     setDialog(null);
     const when = bill ? `${cents === null ? '' : `${money2(cents)} `}due ${shortDay(f.date)}` : `${shortDay(f.date)}${data.time ? ` at ${data.time}` : ''}`;
     const repeated = dates.length > 1 ? `, ${dates.length} times until ${shortDay(dates[dates.length - 1])}` : '';
-    toast({ type: f.type, title: editing ? 'Changes saved' : bill ? 'Bill added' : `${TYPES[f.type].name} added`, body: `${title} · ${when}${repeated}` });
+    toast({ type: f.type, title: editing ? 'Changes saved' : bill ? 'Bill added' : `${TYPES[f.type].name} added`, body: `${title} · ${when}${later ? ' and later dates' : repeated}` });
   };
 
   const remove = () => {
     if (!item) return;
-    deleteItem(item.id);
     formDirty.current = false;
     setDialog({ kind: 'day', date: item.date });
     const { id: _id, ...rest } = item;
-    toast({ type: item.type, title: 'Deleted', body: item.title, undo: () => addItem(rest) });
+    void deleteItem(item.id, later).then((ok) => {
+      // Putting back every date isn't offered; the button said how far it goes.
+      if (ok) toast({ type: item.type, title: 'Deleted', body: `${item.title}${later ? `, from ${shortDay(item.date)} on` : ''}`, undo: later ? undefined : () => addItem(rest) });
+    });
   };
 
   const err = (k: Field) =>
@@ -281,9 +287,23 @@ export function ItemForm({ item, date, type }: Props) {
             </div>
           </div>
         </details>
+        {item?.series && (
+          <fieldset className="full which">
+            <legend>{item.repeats ? 'This repeats. Change or delete:' : 'This is on several dates. Change or delete:'}</legend>
+            <label>
+              <input type="radio" name="which" checked={!later} onChange={() => setLater(false)} />
+              Only {shortDay(item.date)}
+            </label>
+            <label>
+              <input type="radio" name="which" checked={later} onChange={() => setLater(true)} />
+              {shortDay(item.date)} and all later dates
+            </label>
+            {later && f.date !== item.date && <p className="opt">The new date only moves this one.</p>}
+          </fieldset>
+        )}
         <div className="row full" style={{ marginTop: 0 }}>
           <button type="submit" className="pri" disabled={saving}>{saving ? 'Saving…' : editing ? 'Save changes' : bill ? 'Add bill' : 'Add'}</button>
-          {editing && <button type="button" className="danger" onClick={remove}>Delete</button>}
+          {editing && <button type="button" className="danger" onClick={remove}>{later ? 'Delete this and later' : 'Delete'}</button>}
           <button
             type="button"
             className="ghost"

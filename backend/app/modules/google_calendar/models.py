@@ -57,6 +57,8 @@ class GoogleImport(IdMixin, HouseholdScoped, Base):
     item_id: Mapped[uuid.UUID | None] = mapped_column(
         Uuid, ForeignKey("items.id", ondelete="SET NULL"), nullable=True, index=True
     )
+    # The repeating (or several days long) entry it is part of. Kept here too, for dates whose item was deleted.
+    series_id: Mapped[uuid.UUID | None] = mapped_column(Uuid, nullable=True)
     on_date: Mapped[dt.date] = mapped_column(Date)  # its day in Google
     # What the import last put in the item. Anything that differs now was changed by someone in the app.
     saved: Mapped[dict] = mapped_column(JSONType)

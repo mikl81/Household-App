@@ -114,3 +114,21 @@ async def list_events(access: str, calendar_id: str, start: dt.date, end: dt.dat
         "timeMax": f"{end}T00:00:00Z",
         "maxResults": "2500",
     })
+
+
+async def list_repeats(access: str, calendar_id: str, ids: set[str], start: dt.date, end: dt.date) -> dict[str, list[str]]:
+    """The rules of these repeating events, by event id. The dates in list_events don't carry them."""
+    rules: dict[str, list[str]] = {}
+    # Google doesn't say whether the window covers a repeat that began before it, so look further back for any missing.
+    for since in ({"timeMin": f"{start}T00:00:00Z"}, {}):
+        if ids <= rules.keys():
+            break
+        found = await _list(access, f"{API}/calendars/{quote(calendar_id, safe='')}/events", {
+            "singleEvents": "false",
+            **since,
+            "timeMax": f"{end}T00:00:00Z",
+            "maxResults": "2500",
+            "fields": "items(id,recurrence),nextPageToken",
+        })
+        rules |= {raw["id"]: raw["recurrence"] for raw in found if "recurrence" in raw}
+    return rules

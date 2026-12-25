@@ -48,13 +48,18 @@ export interface RemoteItem {
   category_id: string | null;
   /** "google" when it was imported from there. */
   source: 'google' | null;
+  series_id: string | null;
+  repeats: string | null;
   people: { name: string }[];
 }
 
 const nameOf = (categories: RemoteCategory[], id: string | null) => categories.find((c) => c.id === id)?.name ?? '';
 
 export function toItem(r: RemoteItem, categories: RemoteCategory[]): Item {
-  const base = { id: r.id, date: r.date, type: r.type, title: r.title, notes: r.notes, color: r.color, done: r.done, where: r.where, source: r.source ?? undefined };
+  const base = {
+    id: r.id, date: r.date, type: r.type, title: r.title, notes: r.notes, color: r.color, done: r.done, where: r.where,
+    source: r.source ?? undefined, series: r.series_id ?? undefined, repeats: r.repeats ?? undefined,
+  };
   if (r.type === 'bill') {
     // A bill's Who is its category, so lists that show "who" read sensibly for bills too.
     const category = nameOf(categories, r.category_id);
@@ -74,6 +79,8 @@ export function fromItem(c: Partial<Item>, categoryId: (name: string) => string 
   if (c.notes !== undefined) out.notes = c.notes;
   if (c.color !== undefined) out.color = c.color;
   if (c.source !== undefined) out.source = c.source;
+  if (c.series !== undefined) out.series_id = c.series;
+  if (c.repeats !== undefined) out.repeats = c.repeats;
   if (c.done !== undefined) out.done = c.done;
   if (c.time !== undefined) out.time = to24(c.time) || null;
   if ('picture' in c) out.picture = c.picture ?? null;
