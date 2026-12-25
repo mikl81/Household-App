@@ -1,5 +1,5 @@
 import type { MouseEvent } from 'react';
-import { HEAT_RAMP, heatStep, TYPE_ORDER, TYPES } from '../../data/constants';
+import { doneWord, HEAT_RAMP, heatStep, TYPE_ORDER, TYPES } from '../../data/constants';
 import { initials, itemsOn, sums, txOn } from '../../data/selectors';
 import type { Item } from '../../data/types';
 import { TypeIcon } from '../../components/TypeIcon';
@@ -19,7 +19,7 @@ const listOf = (xs: string[]) => (xs.length < 2 ? xs.join('') : `${xs.slice(0, -
 
 function chipLabel(i: Item, reason?: Reason) {
   const who = i.type === 'bill' ? '' : i.who;
-  return [i.title, TYPES[i.type].name, i.time, who, i.done ? (i.type === 'bill' ? 'paid' : 'done') : '', reason?.toLowerCase()].filter(Boolean).join(', ');
+  return [i.title, TYPES[i.type].name, i.time, who, i.done ? doneWord(i.type) : '', reason?.toLowerCase()].filter(Boolean).join(', ');
 }
 
 export function CalendarPage() {

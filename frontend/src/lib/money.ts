@@ -3,7 +3,7 @@ export const money = (c: number) => (c < 0 ? '−' : '') + '$' + Math.abs(c / 10
 export const money2 = (c: number) =>
   (c < 0 ? '−' : '') + '$' + Math.abs(c / 100).toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
 
-/** A bill's amount, or what to do when an imported one has none yet. */
+/** A bill's or paycheck's amount, or what to do when an imported one has none yet. */
 export const billMoney = (c: number | undefined, format = money2) => (c == null ? 'Amount needed' : format(c));
 
 /** Fits a small calendar cell: "$179", "$1.9k". */

@@ -23,7 +23,7 @@ export function EventsPage() {
   const onDay = items.filter((i) => i.date === day).sort(byDateTime);
   const dayEvents = onDay.filter((i) => i.type === 'event');
   const others = onDay.filter((i) => i.type !== 'event');
-  const counts = (['task', 'errand', 'chore', 'bill'] as const)
+  const counts = (['task', 'errand', 'chore', 'bill', 'income'] as const)
     .map((t) => [t, others.filter((i) => i.type === t && !i.done).length] as const)
     .filter(([, n]) => n > 0);
 
@@ -57,7 +57,7 @@ export function EventsPage() {
               {counts.map(([t, n]) => (
                 <button key={t} onClick={() => setDialog({ kind: 'day', date: day })}>
                   <TypeIcon type={t} size={18} />
-                  {t === 'bill' ? plural(n, 'bill') : plural(n, TYPES[t].name.toLowerCase())}
+                  {t === 'bill' ? plural(n, 'bill') : t === 'income' ? `${n} income` : plural(n, TYPES[t].name.toLowerCase())}
                 </button>
               ))}
             </div>

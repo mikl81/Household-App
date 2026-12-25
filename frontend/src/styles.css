@@ -626,6 +626,9 @@ nav a,button{touch-action:manipulation}
 .kind{margin-top:14px;font-size:15px}
 .kind summary{min-height:44px;display:flex;align-items:center;color:var(--mute);cursor:pointer;text-decoration:underline;text-underline-offset:3px}
 .kind fieldset{border:0;padding:0;margin:4px 0 0}
+.which{border:0;padding:0;margin:0}
+.which label{display:flex;flex-direction:row;align-items:center;gap:10px;min-height:44px;font-size:16px;color:var(--ink)}
+.which input{accent-color:var(--accent);width:20px;height:20px;min-height:0;margin:0;flex:none}
 /* household members */
 .members{list-style:none;margin:0 0 10px;padding:0}
 .members li{display:flex;align-items:center;gap:12px;padding:6px 0;border-bottom:1px solid var(--line)}
@@ -670,7 +673,7 @@ nav a,button{touch-action:manipulation}
 /* item form: kind first, as icon buttons; people as tap-to-pick names; extras behind a disclosure */
 .form fieldset{border:0;margin:0;padding:0;min-width:0}
 .form legend,.flabel{font-size:13px;font-weight:600;color:var(--mute);margin-bottom:6px;padding:0;display:block}
-.typepick{display:grid;grid-template-columns:repeat(5,minmax(0,1fr));gap:6px}
+.typepick{display:grid;grid-template-columns:repeat(6,minmax(0,1fr));gap:6px}
 .typepick legend{grid-column:1/-1}
 .typepick label{position:relative;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:4px;min-height:64px;border:1px solid var(--line);border-radius:12px;color:var(--ink);font-size:14px;cursor:pointer;text-align:center;padding:6px 2px}
 .typepick label svg{color:color-mix(in srgb,var(--k) 72%,var(--ink))}
@@ -700,7 +703,7 @@ nav a,button{touch-action:manipulation}
 .more-details{border-top:1px solid var(--line);padding-top:4px}
 .more-details summary{cursor:pointer;min-height:44px;display:flex;align-items:center;font-weight:600;font-size:15px;color:var(--ink)}
 .more-details[open] summary{margin-bottom:8px}
-@media(max-width:480px){.typepick{grid-template-columns:repeat(5,minmax(0,1fr));gap:4px}.typepick label{font-size:12px;min-height:60px}.repeat{grid-template-columns:minmax(0,1fr)}}
+@media(max-width:480px){.typepick{grid-template-columns:repeat(3,minmax(0,1fr));gap:4px}.typepick label{font-size:12px;min-height:60px}.repeat{grid-template-columns:minmax(0,1fr)}}
 /* single item card: kind and close on top, then the title, then the one answer (done, late, due) */
 .modal h2[tabindex]:focus{outline:none}
 .modal h2[tabindex]:focus-visible{outline:none}
@@ -727,6 +730,13 @@ nav a,button{touch-action:manipulation}
 /* the tick row: the same box as the day view and Home, as wide as the card */
 .itick{display:flex;align-items:center;gap:14px;min-height:60px;padding:0 16px;border:2px solid var(--ink);border-radius:14px;font-weight:700;font-size:18px;cursor:pointer;margin:4px 0 0}
 .itick input{width:28px;height:28px;margin:0;accent-color:var(--ink);cursor:pointer;flex:none}
+.receive{display:grid;gap:10px;margin:4px 0 0}
+.receive label{display:grid;gap:6px;font-weight:600}
+.receive .money-in input{border:0;background:none;flex:1;min-width:0;min-height:48px;padding:0 10px 0 4px;color:inherit;font:inherit;font-size:18px}
+.receive .money-in input:focus{outline:none}
+.receive .note{margin:0}
+.payask{border:1px solid var(--warn);border-radius:12px;background:var(--warnwash);padding:12px 14px}
+.payask p{margin:0 0 10px}.payask .row{margin:0}
 .itick:hover{background:var(--soft)}
 .itick:has(input:focus-visible){outline:3px solid var(--c1);outline-offset:2px}
 .iactions .undo{color:var(--mute);font-weight:500;margin-left:auto}

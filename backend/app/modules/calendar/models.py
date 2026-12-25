@@ -17,6 +17,7 @@ class ItemType(str, enum.Enum):
     errand = "errand"
     chore = "chore"
     bill = "bill"
+    income = "income"
 
 
 class ChorePicture(str, enum.Enum):
@@ -33,20 +34,21 @@ class ChorePicture(str, enum.Enum):
 
 
 class Item(IdMixin, HouseholdScoped, TimestampMixin, Base):
-    """One thing on one day: an event, task, errand, chore or bill.
+    """One thing on one day: an event, task, errand, chore, bill or income.
 
     A repeating item is one row per date; the rows share series_id.
     Bills need amount_cents and category_id, except imported ones until someone fills them in;
-    only chores have a picture.
+    only chores have a picture. Income has the amount expected, and once received the transaction it became.
     """
 
     __tablename__ = "items"
     __table_args__ = (
         CheckConstraint(
-            "type = 'bill' OR (amount_cents IS NULL AND category_id IS NULL)", name="bill_fields"
+            "(type IN ('bill', 'income') OR amount_cents IS NULL) AND (type = 'bill' OR category_id IS NULL)", name="bill_fields"
         ),
         CheckConstraint("picture IS NULL OR type = 'chore'", name="chore_picture"),
         Index("ix_items_household_id_date", "household_id", "date"),
+        Index("uq_items_transaction_id", "transaction_id", unique=True),
     )
     type: Mapped[ItemType] = mapped_column(Enum(ItemType, name="item_type"))
     date: Mapped[dt.date] = mapped_column(Date)
@@ -55,15 +57,24 @@ class Item(IdMixin, HouseholdScoped, TimestampMixin, Base):
     where: Mapped[str] = mapped_column(String(255), default="")
     notes: Mapped[str] = mapped_column(Text, default="")
     color: Mapped[str | None] = mapped_column(String(40), nullable=True)  # empty = the type's colour
-    done: Mapped[bool] = mapped_column(Boolean, default=False)  # for a bill: paid
+    done: Mapped[bool] = mapped_column(Boolean, default=False)  # for a bill: paid; for income: received
     everyone: Mapped[bool] = mapped_column(Boolean, default=False)
     series_id: Mapped[uuid.UUID | None] = mapped_column(Uuid, nullable=True, index=True)
+    # How it repeats, in words: "Every week". Google has patterns the form doesn't offer.
+    repeats: Mapped[str | None] = mapped_column(String(120), nullable=True)
     picture: Mapped[ChorePicture | None] = mapped_column(Enum(ChorePicture, name="chore_picture"), nullable=True)
     amount_cents: Mapped[int | None] = mapped_column(BigInteger, nullable=True)
     # Budget categories belong to the budget module; the FK is by table name only.
     category_id: Mapped[uuid.UUID | None] = mapped_column(
         Uuid, ForeignKey("categories.id", ondelete="RESTRICT"), nullable=True, index=True
     )
+
+    # Income that was received: its transaction, and whether the tick added it (or found it there already).
+    # Received without one means it isn't in the budget, like pay from before it was imported.
+    transaction_id: Mapped[uuid.UUID | None] = mapped_column(
+        Uuid, ForeignKey("transactions.id", ondelete="SET NULL"), nullable=True
+    )
+    made_transaction: Mapped[bool] = mapped_column(Boolean, default=False)
 
     source: Mapped[str | None] = mapped_column(String(20), nullable=True)  # "google" if imported from there
 

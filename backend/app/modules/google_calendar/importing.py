@@ -4,6 +4,8 @@ For every entry the import remembers what it last put in the item (GoogleImport.
 round, a field that still holds that follows Google; a field someone changed in the app stays as they
 left it. An item deleted here doesn't come back, and an entry deleted in Google takes its item with it
 only if nobody has touched the item.
+
+A repeating entry becomes what a repeat is everywhere in the app: an item per date, sharing a series_id.
 """
 import datetime as dt
 import hashlib
@@ -20,12 +22,12 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from app.core.models import Member
 from app.modules.calendar.models import Item, ItemPerson, ItemType
 
-from . import repository, sorting
+from . import repeats, repository, sorting
 from .models import GoogleCalendar, GoogleImport
 
 SOURCE = "google"
 MAX_DAYS = 31  # a longer entry, such as a school year, becomes one item on its first day
-CHECKABLE = {ItemType.task, ItemType.errand, ItemType.chore, ItemType.bill}
+CHECKABLE = {ItemType.task, ItemType.errand, ItemType.chore, ItemType.bill, ItemType.income}
 
 
 def window(today: dt.date) -> tuple[dt.date, dt.date]:
@@ -43,6 +45,7 @@ class Entry:
 
     key: str
     series: uuid.UUID | None
+    repeats: str | None  # in words
     date: dt.date
     time: dt.time | None
     title: str
@@ -68,7 +71,7 @@ def _moment(raw: dict[str, str]) -> str:
     return dt.datetime.fromisoformat(raw["dateTime"]).astimezone(dt.timezone.utc).isoformat()
 
 
-def read_entry(raw: dict[str, Any], zone: ZoneInfo) -> list[Entry]:
+def read_entry(raw: dict[str, Any], rules: dict[str, list[str]], zone: ZoneInfo) -> list[Entry]:
     """An item's worth for each day of one Google entry; none for one that doesn't belong on the calendar."""
     if raw.get("status") == "cancelled" or raw.get("eventType") in ("workingLocation", "focusTime"):
         return []
@@ -93,12 +96,13 @@ def read_entry(raw: dict[str, Any], zone: ZoneInfo) -> list[Entry]:
     # Guests' copies share the iCal id, and a date of a repeating entry keeps its original start when it is moved.
     uid = raw.get("iCalUID", raw["id"])
     original = _moment(raw["originalStartTime"]) if "originalStartTime" in raw else ""
-    repeats = "recurringEventId" in raw
+    pattern = repeats.describe(rules.get(raw["recurringEventId"])) if "recurringEventId" in raw else None
     out = []
     for n in range(days if days <= MAX_DAYS else 1):
         out.append(Entry(
             key=hashlib.sha256(f"{uid}|{original}|{n}|{'private' if private else ''}".encode()).hexdigest(),
-            series=uuid.uuid5(uuid.NAMESPACE_URL, f"google-calendar:{uid}") if repeats or 1 < days <= MAX_DAYS else None,
+            series=uuid.uuid5(uuid.NAMESPACE_URL, f"google-calendar:{uid}") if pattern or 1 < days <= MAX_DAYS else None,
+            repeats=pattern,
             date=first + dt.timedelta(days=n), time=time if n == 0 else None,
             title=(title or "(No title)")[:200], where="" if private else raw.get("location", "").strip()[:255], notes=notes,
             label=label, guests=any(not a.get("self") and not a.get("resource") for a in guests), fixed=private or days > 1,
@@ -119,6 +123,7 @@ class Known:
     categories: dict[str, uuid.UUID]
     kinds: dict[str, ItemType] = field(default_factory=dict)  # title -> the kind someone changed it to
     bills: dict[str, tuple[int, uuid.UUID]] = field(default_factory=dict)  # title -> amount and category
+    pay: dict[str, int] = field(default_factory=dict)  # title -> amount, for income
 
 
 def _learn(known: Known, links: list[tuple[GoogleImport, Item | None]]) -> None:
@@ -129,6 +134,8 @@ def _learn(known: Known, links: list[tuple[GoogleImport, Item | None]]) -> None:
             known.kinds[title] = item.type
         if item.type == ItemType.bill and item.amount_cents and item.category_id:
             known.bills[title] = (item.amount_cents, item.category_id)
+        if item.type == ItemType.income and item.amount_cents:
+            known.pay[title] = item.amount_cents
 
 
 def _kind(entry: Entry, known: Known) -> ItemType:
@@ -140,10 +147,12 @@ def _kind(entry: Entry, known: Known) -> ItemType:
 
 def _wanted(entry: Entry, kind: ItemType, known: Known) -> dict[str, Any]:
     """The item's fields for an entry of this kind, as they are kept in GoogleImport.saved."""
-    bill = kind == ItemType.bill
+    bill, income = kind == ItemType.bill, kind == ItemType.income
     named = [m for m in known.members if re.search(rf"\b{re.escape(m.name)}\b", entry.title)]
     who = named or ([known.owner] if known.owner else [])
     amount = category = None
+    if income:
+        amount = sorting.amount_cents(entry.title, entry.notes) or known.pay.get(entry.title.lower())
     if bill:
         amount, category = known.bills.get(entry.title.lower(), (None, None))
         amount = sorting.amount_cents(entry.title, entry.notes) or amount
@@ -151,7 +160,8 @@ def _wanted(entry: Entry, kind: ItemType, known: Known) -> dict[str, Any]:
         category = category or known.categories.get(name)
     return {
         "type": kind.value, "date": entry.date.isoformat(), "title": entry.title, "notes": entry.notes,
-        "time": entry.time.isoformat() if entry.time and not bill else None, "where": "" if bill else entry.where,
+        "time": entry.time.isoformat() if entry.time and not (bill or income) else None,
+        "where": "" if bill or income else entry.where,
         "people": [] if bill else [m.name for m in who],
         "amount": amount, "category": str(category) if category else None, "done": False, "color": None,
         "everyone": False, "picture": None,
@@ -195,7 +205,7 @@ def _create(db: AsyncSession, household_id: uuid.UUID, entry: Entry, known: Know
     wanted = _wanted(entry, kind, known)
     # Things already past when they first arrive aren't reported as missed.
     wanted["done"] = kind in CHECKABLE and entry.date < today
-    item = Item(id=uuid.uuid4(), household_id=household_id, series_id=entry.series, source=SOURCE, people=[])
+    item = Item(id=uuid.uuid4(), household_id=household_id, series_id=entry.series, repeats=entry.repeats, source=SOURCE, people=[])
     for key, value in wanted.items():
         _put(item, key, value, known)
     db.add(item)
@@ -203,9 +213,11 @@ def _create(db: AsyncSession, household_id: uuid.UUID, entry: Entry, known: Know
 
 
 def _update(link: GoogleImport, item: Item, entry: Entry, known: Known, today: dt.date) -> None:
+    if item.source == SOURCE:
+        item.series_id, item.repeats = entry.series, entry.repeats
     saved, now = link.saved, _state(item)
     chosen = now["type"] != saved["type"]  # someone changed the kind, so it stays
-    ticked = now["done"] != saved["done"]  # a finished thing isn't sorted again
+    ticked = now["done"] != saved["done"] or item.transaction_id is not None  # a finished thing isn't sorted again
     kind = item.type if chosen or ticked else _kind(entry, known)
     wanted = _wanted(entry, kind, known)
     retyped = kind.value != now["type"]
@@ -222,17 +234,40 @@ def _update(link: GoogleImport, item: Item, entry: Entry, known: Known, today: d
         keep.pop("done")
         wanted["done"] = kind in CHECKABLE and entry.date < today
     if retyped and kind != ItemType.bill:
-        keep.pop("amount", None), keep.pop("category", None)
+        keep.pop("category", None)
+        if kind != ItemType.income:
+            keep.pop("amount", None)
     wanted |= keep
     for k, value in wanted.items():
         if k not in keep and now[k] == saved[k] and now[k] != value:
             _put(item, k, value, known)
     if retyped and kind != ItemType.bill:  # a bill's fields can't stay behind, whoever filled them in
-        item.amount_cents = item.category_id = None
+        item.category_id = None
+        if kind != ItemType.income:
+            item.amount_cents = None
     if retyped and kind != ItemType.chore:
         item.picture = None
     if wanted != saved:
         link.saved = wanted
+
+
+def _before(links: list[tuple[GoogleImport, Item | None]], date: dt.date) -> list[tuple[GoogleImport, Item | None]]:
+    """The last two dates of a repeat before this one. What was done to both was done to the repeat, not to one date."""
+    earlier = sorted((x for x in links if x[0].on_date < date), key=lambda x: x[0].on_date)[-2:]
+    return earlier if len(earlier) == 2 else []
+
+
+def _carry_on(item: Item, earlier: list[tuple[GoogleImport, Item | None]], known: Known) -> None:
+    """Give a new date of a repeat what people changed on the dates before it."""
+    if not earlier or any(i is None for _, i in earlier):
+        return
+    (a, now_a), (b, now_b) = ((link.saved, _state(i)) for link, i in earlier)
+    if now_a["type"] != item.type.value:
+        return  # sorted differently since; its fields may not fit
+    # An amount is learned by title instead.
+    for k in ("title", "notes", "time", "where", "people", "color", "everyone", "picture"):
+        if now_a[k] == now_b[k] and now_a[k] != a[k] and now_b[k] != b[k]:
+            _put(item, k, now_a[k], known)
 
 
 async def _drop(db: AsyncSession, link: GoogleImport, item: Item | None) -> None:
@@ -246,16 +281,17 @@ async def _drop(db: AsyncSession, link: GoogleImport, item: Item | None) -> None
 
 
 async def import_calendar(
-    db: AsyncSession, calendar: GoogleCalendar, owner: Member, found: list[dict[str, Any]], zone: ZoneInfo
+    db: AsyncSession, calendar: GoogleCalendar, owner: Member, found: list[dict[str, Any]],
+    rules: dict[str, list[str]], zone: ZoneInfo,
 ) -> None:
-    """Bring the household's items in step with one calendar. The caller holds the household's lock and commits."""
+    """Bring the household's items in step with one calendar. `rules` say how its entries repeat. The caller holds the household's lock and commits."""
     household_id = owner.household_id
     today = dt.datetime.now(zone).date()
     start, end = window(today)
     # The days at the edges depend on the time zone, so nothing there is taken as deleted.
     first, last = start + dt.timedelta(days=1), end - dt.timedelta(days=2)
     # By key, in case an entry moved between pages while they were being read.
-    entries = {e.key: e for raw in found for e in read_entry(raw, zone) if first <= e.date <= last}
+    entries = {e.key: e for raw in found for e in read_entry(raw, rules, zone) if first <= e.date <= last}
     links = await repository.imports(db, household_id)
     known = Known(
         members=await repository.members(db, household_id), owner=owner if calendar.is_primary else None,
@@ -282,6 +318,7 @@ async def import_calendar(
         if key in new:
             continue
         link, item = by_key[key]
+        link.series_id = entry.series
         if link.calendar_id is None:
             link.calendar_id = calendar.id
         if link.calendar_id != calendar.id:
@@ -297,14 +334,23 @@ async def import_calendar(
         for item in await repository.items_between(db, household_id, first, end):
             if item.id not in linked:
                 by_hand[item.title.strip().lower(), item.date] = item
+    series: dict[uuid.UUID, list[tuple[GoogleImport, Item | None]]] = {}
+    for link, item in links:
+        if link.series_id is not None and link.key in entries:
+            series.setdefault(link.series_id, []).append((link, item))
     for key, entry in new.items():
+        earlier = _before(series.get(entry.series, []), entry.date)
         item = by_hand.pop((entry.title.lower(), entry.date), None)
         if item is not None:
             saved = _wanted(entry, _kind(entry, known), known)
+        elif earlier and all(i is None for _, i in earlier):
+            saved = _wanted(entry, _kind(entry, known), known)  # the repeat was deleted here, so it ends here
         else:
             item, saved = _create(db, household_id, entry, known, today)
+            _carry_on(item, earlier, known)
         db.add(GoogleImport(
-            household_id=household_id, key=key, calendar_id=calendar.id, item_id=item.id, on_date=entry.date, saved=saved
+            household_id=household_id, key=key, calendar_id=calendar.id, item_id=item.id if item else None,
+            series_id=entry.series, on_date=entry.date, saved=saved,
         ))
     await db.flush()
 

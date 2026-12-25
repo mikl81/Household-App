@@ -7,12 +7,15 @@ from fastapi import HTTPException, status
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core.deps import Caller
+from app.modules.budget import service as budget
 
 from . import repository
 from .models import Item, ItemPerson, ItemType
-from .schemas import ItemIn, ItemPatch, PersonIn, Repeat
+from .schemas import ItemIn, ItemPatch, PersonIn, Received, Repeat
 
 MAX_REPEATS = 400  # a little over a year of weekly items, more than the form offers
+
+REPEATS = {"weekly": "Every week", "biweekly": "Every 2 weeks", "monthly": "Every month"}
 
 
 def occurrences(start: dt.date, repeat: Repeat | None) -> list[dt.date]:
@@ -68,6 +71,11 @@ async def _check(db: AsyncSession, caller: Caller, item: Item) -> None:
             raise _bad("Pick the budget category this bill comes out of")
         item.time, item.where, item.everyone, item.picture = None, "", False, None
         item.people = []
+    elif item.type == ItemType.income:
+        if not (item.amount_cents is None and item.source is not None) and (item.amount_cents or 0) <= 0:
+            raise _bad("Enter the amount you expect")
+        item.category_id = item.time = item.picture = None
+        item.where = ""
     else:
         item.amount_cents = item.category_id = None
         if item.type == ItemType.event:
@@ -76,13 +84,42 @@ async def _check(db: AsyncSession, caller: Caller, item: Item) -> None:
             item.picture = None
 
 
+async def _receive(db: AsyncSession, caller: Caller, item: Item, how: Received) -> None:
+    """Income arrived: point it at its transaction, adding one unless the budget has it already."""
+    amount = how.amount_cents or item.amount_cents
+    if amount is None:
+        raise _bad("Enter the amount that arrived")
+    item.transaction_id, item.made_transaction = await budget.receive(
+        db, caller, item.date, item.title, amount, how.transaction_id, how.separate
+    )
+    if item.amount_cents is None:
+        item.amount_cents = amount
+    await db.flush()
+
+
+async def _take_back(db: AsyncSession, caller: Caller, item: Item) -> None:
+    """Not received after all. A transaction that was there before the tick stays."""
+    tx_id, made = item.transaction_id, item.made_transaction
+    item.transaction_id, item.made_transaction = None, False
+    await db.flush()
+    if tx_id is not None and made:
+        await budget.take_back(db, caller, tx_id)
+
+
 async def create(db: AsyncSession, caller: Caller, body: ItemIn) -> list[Item]:
     dates = occurrences(body.date, body.repeat)
-    series_id = uuid.uuid4() if len(dates) > 1 else None
     fields = body.model_dump(exclude={"date", "repeat", "people"})
+    # Income put back after deleting it finds its transaction again, if that is still there and free.
+    if not (
+        body.transaction_id is not None and body.type == ItemType.income and body.done and len(dates) == 1
+        and await budget.is_free_income(db, caller.household_id, body.transaction_id)
+    ):
+        fields |= {"transaction_id": None, "made_transaction": False}
+    if len(dates) > 1:
+        fields |= {"series_id": uuid.uuid4(), "repeats": REPEATS[body.repeat.every]}
     items = []
     for k in dates:
-        item = Item(household_id=caller.household_id, date=k, series_id=series_id, **fields)
+        item = Item(household_id=caller.household_id, date=k, **fields)
         item.people = await _people(db, caller, body.people)
         await _check(db, caller, item)
         db.add(item)
@@ -104,19 +141,32 @@ async def update(db: AsyncSession, caller: Caller, item_id: uuid.UUID, body: Ite
     A new date applies to this item only, since each repeat has its own date.
     """
     item = await _get(db, caller, item_id)
+    if ItemType.income in (item.type, body.type):
+        # Two people ticking at once would add the money twice, so the second one waits and looks again.
+        await repository.lock_household(db, caller.household_id)
+        db.expire(item)
+        item = await _get(db, caller, item_id)
     targets = await repository.rest_of_series(db, caller.household_id, item) if series else [item]
-    changes = body.model_dump(include=body.model_fields_set - {"people"})
+    changes = body.model_dump(include=body.model_fields_set - {"people", "received"})
     # The lookups below would otherwise save an item halfway through its change, such as an event
     # that still has its bill amount, which the database refuses.
     with db.no_autoflush:
         for t in targets:
+            was_income = t.type == ItemType.income
+            was_received = was_income and t.done
             for k, v in changes.items():
                 if k == "date" and t is not item:
                     continue
                 setattr(t, k, v)
             if body.people is not None:
                 t.people = await _people(db, caller, body.people)
+            if was_income and t.type != ItemType.income:
+                t.done = False  # received says nothing about paid or done
             await _check(db, caller, t)
+            if was_received and not (t.type == ItemType.income and t.done):
+                await _take_back(db, caller, t)
+            elif t.type == ItemType.income and body.done and not was_received:
+                await _receive(db, caller, t, body.received or Received())
     await db.commit()
     return targets
 

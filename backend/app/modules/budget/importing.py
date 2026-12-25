@@ -18,7 +18,7 @@ from app.core.deps import Caller
 from app.core.models import Household
 
 from . import repository, service, spreadsheets
-from .models import BudgetAmount, Category
+from .models import BudgetAmount, Category, Transaction
 from .schemas import ImportBudgetRow, ImportIn, ImportPreview, ImportTransactionRow, TransactionIn
 
 Plan = dict[dt.date | None, int]
@@ -60,6 +60,23 @@ async def _existing(db: AsyncSession, household_id: uuid.UUID, dates: Iterable[d
         return Counter()
     rows = await repository.list_transactions(db, household_id, min(days), max(days))
     return Counter(_same(t.date, t.description, t.amount_cents) for t in rows)
+
+
+async def _ticked(db: AsyncSession, household_id: uuid.UUID, dates: Iterable[dt.date]) -> list[Transaction]:
+    """Paychecks ticked as received around these days. The file has them under the bank's words and date."""
+    days, around = set(dates), dt.timedelta(days=service.PAY_DAYS)
+    return await service.ticked_income(db, household_id, min(days) - around, max(days) + around) if days else []
+
+
+def _pay_for(ticked: list[Transaction], date: dt.date, description: str, amount_cents: int) -> list[Transaction]:
+    """The ticked paychecks this row could be, closest first. One that looks the same in every way is already counted."""
+    row = _same(date, description, amount_cents)
+    fits = [
+        t for t in ticked
+        if t.amount_cents == amount_cents and abs((t.date - date).days) <= service.PAY_DAYS
+        and _same(t.date, t.description, t.amount_cents) != row
+    ]
+    return sorted(fits, key=lambda t: abs((t.date - date).days))
 
 
 async def preview(db: AsyncSession, caller: Caller, data: bytes) -> ImportPreview:
@@ -104,16 +121,26 @@ async def preview(db: AsyncSession, caller: Caller, data: bytes) -> ImportPrevie
     # day is only taken for a repeat if both are saved already.
     existing = await _existing(db, caller.household_id, (t.date for t in found.transactions))
     left = Counter(existing)
-    transactions = []
+    repeats = []
     for t in found.transactions:
         key = _same(t.date, t.description, t.amount_cents)
-        repeat = left[key] > 0
-        if repeat:
+        repeats.append(left[key] > 0)
+        if left[key]:
             left[key] -= 1
+    # A paycheck that was ticked as received accounts for one row too, unless a row above was the same in every way.
+    ticked = await _ticked(db, caller.household_id, (t.date for t in found.transactions))
+    unused = [t for t in ticked if left[_same(t.date, t.description, t.amount_cents)] > 0]
+    transactions = []
+    for t, repeat in zip(found.transactions, repeats):
+        key = _same(t.date, t.description, t.amount_cents)
+        pay = _pay_for(unused, t.date, t.description, t.amount_cents)
+        if pay and not repeat and t.category is None:
+            unused.remove(pay[0])
+            repeat = True
         transactions.append(ImportTransactionRow(
             date=t.date, description=t.description, amount_cents=t.amount_cents, is_income=t.category is None,
             category=names.get((t.category or "").lower()), written_category=t.category or "",
-            already=repeat, saved_matches=existing[key],
+            already=repeat, saved_matches=existing[key] + len(_pay_for(ticked, t.date, t.description, t.amount_cents)),
         ))
     return ImportPreview(
         budget=budget, transactions=transactions, unchanged=unchanged, problems=problems, ignored=found.ignored,
@@ -125,7 +152,12 @@ async def save(db: AsyncSession, caller: Caller, body: ImportIn) -> None:
     # One import at a time in a household, so the same file sent twice can't slip past the check below.
     await db.execute(select(Household.id).where(Household.id == caller.household_id).with_for_update())
     existing = await _existing(db, caller.household_id, (t.date for t in body.transactions))
-    if any(existing[_same(t.date, t.description, t.read_cents)] != t.saved_matches for t in body.transactions):
+    ticked = await _ticked(db, caller.household_id, (t.date for t in body.transactions))
+    if any(
+        existing[_same(t.date, t.description, t.read_cents)]
+        + len(_pay_for(ticked, t.date, t.description, t.read_cents)) != t.saved_matches
+        for t in body.transactions
+    ):
         raise HTTPException(409, "Your transactions changed since you opened this file. Upload it again to check it.")
 
     categories = {c.name.lower(): c for c in await repository.list_categories(db, caller.household_id)}

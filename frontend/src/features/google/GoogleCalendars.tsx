@@ -23,7 +23,7 @@ const clock = (iso: string) => new Date(iso).toLocaleString('en-US', { weekday: 
 const message = (e: unknown) => (e instanceof ApiError ? e.message : 'Something went wrong. Try again.');
 /** "12 events, 3 chores" */
 const tally = (n: Partial<Record<ItemType, number>>) =>
-  TYPE_ORDER.filter((t) => n[t]).map((t) => `${n[t]} ${t}${n[t] === 1 ? '' : 's'}`).join(', ');
+  TYPE_ORDER.filter((t) => n[t]).map((t) => `${n[t]} ${t}${n[t] === 1 || t === 'income' ? '' : 's'}`).join(', ');
 /** Google only sends people back to the one address it was told about. */
 const isHere = (address: string) => {
   try {

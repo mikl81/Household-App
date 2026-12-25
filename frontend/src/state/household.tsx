@@ -6,7 +6,7 @@ import {
 import { budgetsIn } from '../data/selectors';
 import type { BudgetPlan, Category, Item, Transaction } from '../data/types';
 import { api, ApiError } from '../lib/api';
-import { dayKey, parseDay, type DayKey } from '../lib/dates';
+import { addDays, dayKey, parseDay, type DayKey } from '../lib/dates';
 import { useSession } from './session';
 import { useUi } from './ui';
 
@@ -39,6 +39,32 @@ export const hasName = (list: string[], name: string) => list.some((x) => same(x
 
 const edit = <T extends { id: string }>(rows: T[], id: string, changes: Partial<T>) => rows.map((r) => (r.id === id ? { ...r, ...changes } : r));
 const without = <T extends { id: string }>(rows: T[], id: string) => rows.filter((r) => r.id !== id);
+/** Whether a row is this item, or with `later` also one of the dates after it in the same repeat. */
+const covers = (rows: RemoteItem[], id: string, later: boolean) => {
+  const from = rows.find((r) => r.id === id);
+  return (r: RemoteItem) => r.id === id || (later && !!from?.series_id && r.series_id === from.series_id && r.date >= from.date);
+};
+
+/** The rows the server sent back, without the transactions it removed because their income wasn't received after all. */
+const withItems = (d: Data, rows: RemoteItem[]): Data => {
+  const saved = new Map(rows.map((r) => [r.id, r]));
+  const removed = new Set(d.items.filter((r) => r.made_transaction && saved.get(r.id)?.transaction_id === null).map((r) => r.transaction_id));
+  return { ...d, items: d.items.map((r) => saved.get(r.id) ?? r), transactions: d.transactions.filter((t) => !removed.has(t.id)) };
+};
+/** The income that pointed at a transaction which is gone, or isn't income any more. */
+const letGo = (d: Data, id: string): Data => ({
+  ...d,
+  items: d.items.map((r) => (r.transaction_id === id ? { ...r, transaction_id: null, made_transaction: false } : r)),
+});
+
+/** What arrived, when it isn't simply the amount expected. */
+export interface Received {
+  amount?: number;
+  /** The income in the Budget that is this pay. */
+  transaction?: string;
+  /** It isn't the one with nearly the same amount, so add it. */
+  separate?: boolean;
+}
 
 /** How often an open screen re-fetches, and how old data may get before screens warn that it is stale. */
 export const REFRESH_MS = 5 * 60_000;
@@ -177,14 +203,19 @@ function useHouseholdStore() {
         if (!(e instanceof ApiError && e.status === 404)) throw e;
       });
 
-    const updateItem = (id: string, changes: Partial<Item>) => {
+    /** With `later`, also changes the dates after it in the same repeat. A new date only ever moves the item itself. */
+    const updateItem = (id: string, changes: Partial<Item>, later = false) => {
       const patch = fromItem(changes, categoryId);
+      const { date: _date, ...shared } = patch;
       return save(
         async () => {
-          const [row] = await api<RemoteItem[]>('PATCH', `${base}/calendar/items/${id}`, patch);
-          return (d) => ({ ...d, items: edit(d.items, id, row) });
+          const rows = await api<RemoteItem[]>('PATCH', `${base}/calendar/items/${id}?series=${later}`, patch);
+          return (d) => withItems(d, rows);
         },
-        (d) => ({ ...d, items: edit(d.items, id, patch) }),
+        (d) => {
+          const hit = covers(d.items, id, later);
+          return { ...d, items: d.items.map((r) => (r.id === id ? { ...r, ...patch } : hit(r) ? { ...r, ...shared } : r)) };
+        },
       );
     };
     const putAmounts = (id: string, rows: Omit<RemoteAmount, 'category_id'>[]): Change => (d) => ({
@@ -200,8 +231,34 @@ function useHouseholdStore() {
           return (d) => ({ ...d, items: [...d.items, ...rows] });
         }),
       updateItem,
-      deleteItem: (id: string) => save(() => remove(`calendar/items/${id}`), (d) => ({ ...d, items: without(d.items, id) })),
+      deleteItem: (id: string, later = false) =>
+        save(
+          // If the item is already gone, the server left the later dates alone, so that isn't a success.
+          () => (later ? api('DELETE', `${base}/calendar/items/${id}?series=true`) : remove(`calendar/items/${id}`)),
+          (d) => {
+            const hit = covers(d.items, id, later);
+            return { ...d, items: d.items.filter((r) => !hit(r)) };
+          },
+        ),
       setDone: (id: string, done: boolean) => updateItem(id, { done }),
+      /** Ticks income as received, which puts it in the Budget unless it is there already. */
+      receive: (id: string, how: Received = {}) =>
+        save(
+          async () => {
+            const received = { amount_cents: how.amount, transaction_id: how.transaction, separate: how.separate };
+            const rows = await api<RemoteItem[]>('PATCH', `${base}/calendar/items/${id}`, { done: true, received });
+            const { date } = rows[0];
+            // The transaction may be new, and is dated on its day or today, whichever is first.
+            const start = date < today ? date : today;
+            const found = await api<RemoteTransaction[]>('GET', `${base}/budget/transactions?start=${addDays(start, -5)}&end=${addDays(date, 5)}`);
+            return (d) => {
+              const have = new Set(d.transactions.map((t) => t.id));
+              const more = found.filter((t) => !have.has(t.id) && d.years.includes(Number(t.date.slice(0, 4))));
+              return withItems({ ...d, transactions: [...d.transactions, ...more] }, rows);
+            };
+          },
+          (d) => ({ ...d, items: edit(d.items, id, { done: true }) }),
+        ),
 
       addTransactions: (transactions: Omit<Transaction, 'id'>[]) =>
         save(async () => {
@@ -213,13 +270,13 @@ function useHouseholdStore() {
         return save(
           async () => {
             const row = await api<RemoteTransaction>('PATCH', `${base}/budget/transactions/${id}`, patch);
-            return (d) => ({ ...d, transactions: edit(d.transactions, id, row) });
+            return (d) => ({ ...(row.is_income ? d : letGo(d, id)), transactions: edit(d.transactions, id, row) });
           },
-          (d) => ({ ...d, transactions: edit(d.transactions, id, patch) }),
+          (d) => ({ ...(patch.is_income === false ? letGo(d, id) : d), transactions: edit(d.transactions, id, patch) }),
         );
       },
       deleteTransaction: (id: string) =>
-        save(() => remove(`budget/transactions/${id}`), (d) => ({ ...d, transactions: without(d.transactions, id) })),
+        save(() => remove(`budget/transactions/${id}`), (d) => ({ ...letGo(d, id), transactions: without(d.transactions, id) })),
 
       /** Sets a category's monthly amount from a month ("2026-12") on. Months that already set their own later keep it. */
       setBudget: (category: Category, cents: number, from: string) => {
@@ -299,9 +356,13 @@ function useHouseholdStore() {
     };
   }, [base, save]);
 
+  const amounts = useMemo(() => new Map(data.transactions.map((t) => [t.id, t.amount_cents])), [data.transactions]);
   const shown = useMemo(
     () => ({
-      items: data.items.map((i) => toItem(i, data.categories)),
+      items: data.items.map((i) => {
+        const item = toItem(i, data.categories);
+        return item.transaction ? { ...item, received: amounts.get(item.transaction) } : item;
+      }),
       transactions: data.transactions.map((t) => toTransaction(t, data.categories)),
       /** What each category gets a month, by the month the amount starts. Read it with budgetsIn(). */
       budgets: toPlan(data.categories, data.amounts),
@@ -312,7 +373,7 @@ function useHouseholdStore() {
       /** What each member signs in with, by name. */
       emails: Object.fromEntries(data.members.map((m) => [m.name, m.email])),
     }),
-    [data],
+    [data, amounts],
   );
   /** Whether everything a screen about this day shows has been fetched. */
   const loaded = (k: DayKey) => yearsAround(k).every((y) => data.years.includes(y));

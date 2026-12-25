@@ -18,7 +18,7 @@ One household of adults and children of mixed ages.
 
 ## Product Purpose
 
-One place for a household's calendar, budget and chores. It shows each day's events, tasks, errands, chores and bills next to that day's income and spending, so the household can plan its time and money together and see who is doing what.
+One place for a household's calendar, budget and chores. It shows each day's events, tasks, errands, chores, bills and expected income next to that day's income and spending, so the household can plan its time and money together and see who is doing what.
 
 Success means the household uses it in place of a separate calendar, budget spreadsheet and chore chart. Money stays visible next to plans, and everyone can see and finish their share of the work.
 
@@ -41,9 +41,10 @@ Three things matter equally, and a calendar, a budget app and a chore chart used
 
 **Capabilities (front end feature-complete on sample data):**
 - Month calendar with each day's income and expenses beside its items. It switches between the events view and a spending heat map.
-- Item types: event, task, errand, chore and bill due. Items can be added, edited, coloured, deleted and checked off (tasks, errands and chores), and each opens in a detail pop-up.
-- Events page (what's coming up), Chores page (progress by person, check-offs), and Budget page (spreadsheet-style editable tables, spending-by-category pie chart, daily spending heat map, upcoming bills).
-- Import from Google Calendar: each person can connect their account and tick calendars. Their entries are sorted into the five item types and saved in the app, where they work like any other item. Nothing is written to Google. Off until it is set up (`HOSTING.md` step 7).
+- Item types: event, task, errand, chore, bill due and income. Items can be added, edited, coloured, deleted and checked off (tasks, errands and chores), and each opens in a detail pop-up.
+- Income, such as a paycheck, shows the amount expected. Ticking it as received adds it to the budget, or uses the income already there. Expected income is never counted as money the household has.
+- Events page (what's coming up), Chores page (progress by person, check-offs), and Budget page (spreadsheet-style editable tables, spending-by-category pie chart, daily spending heat map, upcoming bills, money coming in).
+- Import from Google Calendar: each person can connect their account and tick calendars. Their entries are sorted into the five item types and saved in the app, where they work like any other item. Repeating entries keep Google's pattern and can be changed or deleted for one date or for that date and all later ones, as can repeats made in the app. Nothing is written to Google. Off until it is set up (`HOSTING.md` step 7).
 - Statement upload, which is still simulated in the front end.
 - Spreadsheet import: an Excel or CSV template to download, fill in and upload, which updates monthly amounts and adds transactions after a check.
 - A count on each tab of what needs attention there: late or missed chores, tasks and errands, bills due or past due, a month over budget, and events about to start. The Calendar lists what its count is made of and marks the same items in red.
