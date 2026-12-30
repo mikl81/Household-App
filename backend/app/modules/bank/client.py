@@ -2,6 +2,7 @@
 
 Tokens and Plaid's answers are never logged: only its error code and request id are.
 """
+import asyncio
 import logging
 import uuid
 from dataclasses import dataclass
@@ -15,6 +16,8 @@ log = logging.getLogger(__name__)
 
 HISTORY_DAYS = 90
 MAX_RESTARTS = 3
+SECONDS = 10  # while someone waits: the app gives up on a call after 15, and has to hear what came of it
+PAGE_SECONDS = 30  # for a page of transactions; whoever asked for them sets the limit on the whole
 
 transport: httpx.AsyncBaseTransport | None = None  # tests put a stand-in for Plaid here
 
@@ -35,9 +38,16 @@ class SyncMoved(PlaidError):
     """The data changed between two pages, so reading has to start over."""
 
 
-ERRORS = {"ITEM_LOGIN_REQUIRED": NeedsLogin, "TRANSACTIONS_SYNC_MUTATION_DURING_PAGINATION": SyncMoved}
-# Plaid has nothing left to end for these.
-GONE = {"ITEM_NOT_FOUND", "INVALID_ACCESS_TOKEN"}
+class Ended(PlaidError):
+    """The connection no longer exists at Plaid, and signing in again can't bring it back."""
+
+
+ERRORS = {
+    "ITEM_LOGIN_REQUIRED": NeedsLogin, "ACCESS_NOT_GRANTED": NeedsLogin, "ITEM_LOCKED": NeedsLogin,
+    "USER_SETUP_REQUIRED": NeedsLogin, "NO_ACCOUNTS": NeedsLogin,
+    "ITEM_NOT_FOUND": Ended, "INVALID_ACCESS_TOKEN": Ended,
+    "TRANSACTIONS_SYNC_MUTATION_DURING_PAGINATION": SyncMoved,
+}
 
 
 @dataclass
@@ -50,13 +60,13 @@ class SyncResult:
     ready: bool  # False while Plaid is still fetching a new connection's first transactions
 
 
-async def _call(path: str, **body: Any) -> dict[str, Any]:
+async def _call(path: str, seconds: float | None = None, **body: Any) -> dict[str, Any]:
     settings = get_settings()
     headers = {"PLAID-CLIENT-ID": settings.plaid_client_id, "PLAID-SECRET": settings.plaid_secret}
     try:
-        async with httpx.AsyncClient(transport=transport, timeout=20) as http:
+        async with asyncio.timeout(seconds or SECONDS), httpx.AsyncClient(transport=transport, timeout=None) as http:
             res = await http.post(f"https://{settings.plaid_env}.plaid.com{path}", json=body, headers=headers)
-    except httpx.HTTPError as exc:
+    except (httpx.HTTPError, TimeoutError) as exc:
         raise PlaidError(type(exc).__name__) from None
     try:
         data = res.json()
@@ -88,6 +98,11 @@ async def exchange(public_token: str) -> tuple[str, str]:
     return data["access_token"], data["item_id"]
 
 
+def out_of_reach(access_token: str) -> bool:
+    """A real bank while the server is in test mode. Plaid says such a token is invalid, though it still works."""
+    return access_token.startswith("access-production-") and get_settings().plaid_env != "production"
+
+
 async def remove(access_token: str) -> None:
     await _call("/item/remove", access_token=access_token)
 
@@ -109,7 +124,7 @@ async def _read(access_token: str, cursor: str | None) -> SyncResult:
     while more:
         at = {"cursor": out.cursor} if out.cursor else {}
         data = await _call(
-            "/transactions/sync", access_token=access_token, count=500,
+            "/transactions/sync", PAGE_SECONDS, access_token=access_token, count=500,
             options={"personal_finance_category_version": "v2"}, **at,
         )
         out.added += data["added"]

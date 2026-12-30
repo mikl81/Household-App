@@ -159,9 +159,13 @@ The design is in [../docs/superpowers/specs](../docs/superpowers/specs/2026-12-2
 - Everything Plaid reports is kept in `bank_transactions`, not in the budget. Pending ones say `pending`; when one posts, Plaid
   replaces it, and the final one waits as `review`. **Filing them in the budget isn't built yet.**
 - Amounts are turned round: Plaid counts money out as positive, the app as negative.
-- An account that two people share comes in only through the oldest connection. It is recognised by bank, kind and last digits.
+- An account that two people share comes in only through the connection that was read first. It is recognised by bank, kind, last digits
+  and name. If that connection goes, the other one reads everything again.
 - Only the person who connected a bank can sign in to it again or disconnect it. Everyone in the household sees it.
-- Disconnecting tells Plaid first and fails if Plaid can't be reached, so access is never left running unseen.
+- Disconnecting tells Plaid first and fails if Plaid can't be reached, so access isn't left running unseen. After a changed
+  `HH_SECRET_KEY` it can't tell Plaid, and logs the connection's id instead.
+- Someone who leaves the household keeps their banks for five minutes, so a removal can be undone. Then the hourly job ends them.
+- `problem` says why a bank can't be read, apart from outages. Every bank is tried each round, so one that recovers clears itself.
 - Tokens and Plaid's answers are never logged, only its error codes.
 
 ## Main TODOs

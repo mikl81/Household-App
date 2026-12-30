@@ -9,7 +9,7 @@ class AccountOut(BaseModel):
     name: str
     mask: str | None = Field(description="The last digits of its number")
     type: str
-    shared: bool = Field(description="Someone's earlier connection already brings it in, so this one doesn't")
+    shared: bool = Field(description="Another connection already brings it in, so this one doesn't")
 
 
 class ConnectionOut(BaseModel):
@@ -18,7 +18,10 @@ class ConnectionOut(BaseModel):
     mine: bool = Field(description="Only the person who connected it can reconnect or disconnect it")
     institution: str
     accounts: list[AccountOut]
-    needs_reconnect: bool
+    problem: Literal["sign_in", "ended", "key"] | None = Field(
+        description="What stops it being read: sign_in = the bank wants the person again; ended = Plaid no longer has "
+        "it; key = HH_SECRET_KEY changed"
+    )
     synced_at: dt.datetime | None = Field(description="Empty until its first transactions have arrived")
 
 

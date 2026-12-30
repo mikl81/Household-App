@@ -12,7 +12,8 @@ export interface Bank {
   mine: boolean;
   institution: string;
   accounts: { name: string; mask: string | null; type: string; shared: boolean }[];
-  needs_reconnect: boolean;
+  /** Why it can't be read: the bank wants the person again, Plaid no longer has it, or the server's key changed. */
+  problem: 'sign_in' | 'ended' | 'key' | null;
   synced_at: string | null;
 }
 export interface BankStatus {
@@ -86,28 +87,71 @@ interface Pending {
   base: string;
   start: Start;
   connectionId?: string;
+  /** How many banks there were before. */
+  had: number;
+  /** The bank's sign-in is done, but the app hasn't saved it. Lost, it would waste one of Plaid's 10 connections. */
+  done?: Picked & { at: number };
 }
 const KEY = 'household.connectingBank';
+/** Plaid accepts a finished sign-in for 30 minutes. */
+const KEEP_MS = 28 * 60_000;
 
-async function finish(pending: Pending, receivedRedirectUri?: string): Promise<BankStatus | null> {
-  const { base, start, connectionId } = pending;
+const remember = (p: Pending) => localStorage.setItem(KEY, JSON.stringify(p));
+const forget = () => localStorage.removeItem(KEY);
+function recall(base: string): Pending | null {
   try {
-    const picked = await openPlaid(pending.linkToken, receivedRedirectUri);
-    if (!picked) return null;
-    if (connectionId) return await api<BankStatus>('POST', `${base}/bank/connections/${connectionId}/reconnected`);
-    return await api<BankStatus>('POST', `${base}/bank/connections`, {
-      public_token: picked.publicToken, institution_id: picked.institution.id, institution_name: picked.institution.name, start,
-    });
-  } finally {
-    localStorage.removeItem(KEY);
+    const p = JSON.parse(localStorage.getItem(KEY) ?? 'null') as Pending | null;
+    return p?.base === base ? p : null;
+  } catch {
+    return null; // not readable: the same as not being there
   }
 }
 
+async function finish(pending: Pending, receivedRedirectUri?: string): Promise<BankStatus | null> {
+  const { base, start, connectionId } = pending;
+  let picked: Picked | null = null;
+  try {
+    picked = await openPlaid(pending.linkToken, receivedRedirectUri);
+  } finally {
+    if (!picked || connectionId) forget();
+  }
+  if (!picked) return null;
+  if (connectionId) return api<BankStatus>('POST', `${base}/bank/connections/${connectionId}/reconnected`);
+  const done = { ...pending, start, done: { ...picked, at: Date.now() } };
+  remember(done);
+  return save(done);
+}
+
+/** Hands a finished sign-in to the app. It is kept until that has worked. */
+async function save({ base, start, done }: Pending): Promise<BankStatus> {
+  const status = await api<BankStatus>('POST', `${base}/bank/connections`, {
+    public_token: done!.publicToken, institution_id: done!.institution.id, institution_name: done!.institution.name, start,
+  });
+  forget();
+  return status;
+}
+
+/** The bank whose sign-in is done but not saved, if there is one. */
+export function unsavedBank(base: string): string | null {
+  const done = recall(base)?.done;
+  return done && Date.now() - done.at < KEEP_MS ? done.institution.name : null;
+}
+
+/** Saves it, unless it was saved after all and only the answer got lost. */
+export async function saveAgain(base: string): Promise<BankStatus | null> {
+  const pending = recall(base);
+  if (!pending?.done) return null;
+  const now = await api<BankStatus>('GET', `${base}/bank`);
+  if (now.connections.length <= pending.had) return save(pending);
+  forget();
+  return now;
+}
+
 /** Connects a new bank, or signs in again to one that asks for it. Null when the person changed their mind. */
-export async function connectBank(base: string, start: Start, connectionId?: string): Promise<BankStatus | null> {
+export async function connectBank(base: string, start: Start, had: number, connectionId?: string): Promise<BankStatus | null> {
   const { link_token: linkToken } = await api<{ link_token: string }>('POST', `${base}/bank/link`, { connection_id: connectionId ?? null });
-  const pending: Pending = { linkToken, base, start, connectionId };
-  localStorage.setItem(KEY, JSON.stringify(pending));
+  const pending: Pending = { linkToken, base, start, connectionId, had };
+  remember(pending);
   return finish(pending);
 }
 
@@ -128,13 +172,8 @@ export function usePlaidReturn() {
     window.history.replaceState(null, '', url);
 
     const say = (title: string, body: string) => toast({ type: 'bill', label: 'Bank accounts', title, body });
-    let pending: Pending | null = null;
-    try {
-      pending = JSON.parse(localStorage.getItem(KEY) ?? 'null') as Pending | null;
-    } catch {
-      // Not readable: the same as not being there.
-    }
-    if (pending?.base !== base) {
+    const pending = recall(base);
+    if (!pending) {
       say('Not connected', 'Your bank opened in a different browser. Connect from a browser on the PC instead.');
       return;
     }

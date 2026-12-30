@@ -30,9 +30,11 @@ class BankConnection(IdMixin, HouseholdScoped, TimestampMixin, Base):
     # How far the changes at Plaid have been read. Saved together with what was read.
     cursor: Mapped[str | None] = mapped_column(Text, nullable=True)
     start_date: Mapped[dt.date] = mapped_column(Date)  # anything earlier is left out
-    # [{id, name, mask, type, shared}]; shared = someone's earlier connection already brings this account in.
+    # [{id, name, mask, type, subtype, shared}]; shared = another connection already brings this account in.
     accounts: Mapped[list] = mapped_column(JSONType, default=list)
-    needs_reconnect: Mapped[bool] = mapped_column(Boolean, default=False)
+    # Why it can't be read, until it can: "sign_in" (the bank wants the person again), "ended" (gone at Plaid) or
+    # "key" (HH_SECRET_KEY changed). Empty for an outage, which passes by itself.
+    problem: Mapped[str | None] = mapped_column(String(20), nullable=True)
     synced_at: Mapped[dt.datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
 
 

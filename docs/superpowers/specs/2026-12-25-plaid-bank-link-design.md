@@ -59,11 +59,13 @@ times a day and the sync cursor catches up after the PC sleeps.
 - **Lost access** (`ITEM_LOGIN_REQUIRED`, or a changed `HH_SECRET_KEY`): Settings says to reconnect. A bank's own
   sign-in problem uses Plaid's update mode, which doesn't use another of the 10 connections.
 - **Dates** use `authorized_date`, else `date`. **Descriptions** use `merchant_name`, else `name`.
-- **An account two people share** (same bank, kind and last digits) comes in only through the oldest connection. Plaid gives
+- **An account two people share** (same bank, kind, last digits and name) comes in only through the connection read first. Plaid gives
   it different ids in each, so it would otherwise be counted twice.
 - **Disconnecting** tells Plaid first and fails if Plaid can't be reached. Forgetting the token would leave the access running.
 - **A changed `HH_SECRET_KEY`** loses the access for good: the bank has to be disconnected and connected again, which
-  uses another of the 10 connections.
+  uses another of the 10 connections. The old access has to be ended at my.plaid.com.
+- **The same bank twice** is accepted, not refused: Plaid has made the connection by then, and only its token can end it.
+- **Someone removed from the household** loses their banks after five minutes, so that Undo still works.
 - **Only US dollars** are handled; other currencies wait in review with no suggestion and can only be set aside.
 
 ## Storage

@@ -1,4 +1,5 @@
 """Banks through Plaid, against a stand-in for Plaid."""
+import asyncio
 import datetime as dt
 import json
 import logging
@@ -10,13 +11,12 @@ import pytest
 from sqlalchemy import select, update
 
 from app.core.config import get_settings
-from app.core.db import SessionLocal
-from app.core.events import EventEnvelope, EventTypes
+from app.core.db import SessionLocal, engine, utcnow
+from app.core.models import Member
 from app.modules.bank import client as plaid
 from app.modules.bank import service
 from app.modules.bank.jobs import sync_banks
 from app.modules.bank.models import BankConnection, BankState, BankTransaction
-from app.modules.bank.subscribers import disconnect_banks
 
 TODAY = dt.date.today()
 CHECKING = {"account_id": "a1", "name": "Checking", "mask": "1111", "type": "depository", "subtype": "checking"}
@@ -44,6 +44,7 @@ class FakePlaid:
         self.accounts: dict[str, list[dict]] = {}
         self.requests, self.cursors, self.removed = [], [], []
         self.exchanged = 0
+        self.prefix = "access-"
         self.page = 2
         self.ready, self.move_once, self.down = True, False, False
         self.error: str | None = None
@@ -71,7 +72,7 @@ class FakePlaid:
             return httpx.Response(200, json={"link_token": "link-1"})
         if path == "/item/public_token/exchange":
             self.exchanged += 1
-            return httpx.Response(200, json={"access_token": f"access-{self.exchanged}", "item_id": f"item-{self.exchanged}"})
+            return httpx.Response(200, json={"access_token": f"{self.prefix}{self.exchanged}", "item_id": f"item-{self.exchanged}"})
         if path == "/item/remove":
             self.removed.append(token)
             return httpx.Response(200, json={})
@@ -192,9 +193,15 @@ async def test_token_is_encrypted_and_never_returned(owner, fake):
     assert "access-1" not in saved.access_token
 
 
-async def test_same_bank_twice_is_refused(owner, fake):
+async def test_the_same_bank_twice_counts_its_accounts_once(owner, fake):
+    # Plaid has made the second connection by now, so refusing it would leave it running with nobody able to end it.
     await connect(owner)
-    assert (await connect(owner)).status_code == 409 and fake.exchanged == 1
+    await connect(owner)
+    fake.add(tx("t1", 5))
+    fake.add(tx("same", 5), token="access-2")
+    await sync_banks({})
+    assert [r.plaid_id for r in await rows()] == ["t1"]
+    assert [c["accounts"][0]["shared"] for c in await banks(owner)] == [False, True]
 
 
 async def test_only_the_person_who_connected_manages_it(owner, danny, fake):
@@ -239,23 +246,57 @@ async def test_reconnecting_keeps_the_cursor(owner, fake):
     [c] = (await connect(owner)).json()["connections"]
     await check(owner)
     fake.login_required = {"access-1"}
-    assert (await check(owner))["connections"][0]["needs_reconnect"] is True
+    assert (await check(owner))["connections"][0]["problem"] == "sign_in"
     assert (await owner.post("h/bank/link", json={"connection_id": c["id"]})).status_code == 200
     assert fake.requests[-1]["access_token"] == "access-1"
     fake.login_required = set()
     r = await owner.post(f"h/bank/connections/{c['id']}/reconnected")
-    assert r.json()["connections"][0]["needs_reconnect"] is False
+    assert r.json()["connections"][0]["problem"] is None
     assert (await stored())[0].cursor == "c1" and fake.exchanged == 1
+
+
+async def remove(member_id: str, ago: dt.timedelta):
+    async with SessionLocal() as db:
+        await db.execute(update(Member).where(Member.id == uuid.UUID(member_id)).values(removed_at=utcnow() - ago))
+        await db.commit()
 
 
 async def test_someone_who_leaves_stops_sharing_their_bank(owner, danny, fake):
     await connect(danny)
-    event = EventEnvelope(
-        type=EventTypes.MEMBER_REMOVED, household_id=uuid.UUID(owner.hid), payload={"member_id": danny.member["id"]}
-    )
-    async with SessionLocal() as db:
-        await disconnect_banks(event, db)
-    assert await stored() == [] and fake.removed == ["access-1"]
+    fake.add(tx("t1", 1))
+    await remove(danny.member["id"], dt.timedelta(minutes=10))
+    fake.down = True
+    await sync_banks({})
+    assert len(await stored()) == 1  # kept until Plaid can be told
+    fake.down = False
+    await sync_banks({})
+    assert await stored() == [] and fake.removed == ["access-1"] and await rows() == []
+
+
+async def test_a_removal_can_be_undone_without_losing_the_bank(owner, danny, fake):
+    await connect(danny)
+    fake.add(tx("t1", 1))
+    await remove(danny.member["id"], dt.timedelta(seconds=5))
+    await sync_banks({})
+    assert len(await stored()) == 1 and fake.removed == [] and await rows() == []
+
+
+async def test_a_real_bank_is_not_forgotten_in_test_mode(owner, fake, monkeypatch):
+    fake.prefix = "access-production-"
+    [c] = (await connect(owner)).json()["connections"]
+    fake.error = "INVALID_ACCESS_TOKEN"  # what Plaid says to a token from its other environment
+    r = await owner.delete(f"h/bank/connections/{c['id']}")
+    assert r.status_code == 409 and "HH_PLAID_ENV" in r.json()["detail"]
+    assert len(await stored()) == 1
+
+
+async def test_a_slow_answer_does_not_outlast_the_app(owner, fake, monkeypatch):
+    async def slow(request):
+        await asyncio.sleep(5)
+
+    monkeypatch.setattr(plaid, "transport", httpx.MockTransport(slow))
+    monkeypatch.setattr(plaid, "SECONDS", 0.05)
+    assert (await connect(owner)).status_code == 502
 
 
 # --- the hourly check ---
@@ -345,30 +386,84 @@ async def test_one_bank_needing_sign_in_does_not_stop_another(owner, danny, fake
     fake.login_required = {"access-1"}
     fake.add(tx("t1", 1), token="access-2")
     assert await sync_banks({}) == 1
-    assert [c.needs_reconnect for c in await stored()] == [True, False]
+    assert [c.problem for c in await stored()] == ["sign_in", None]
     assert len(await rows()) == 1
 
 
-async def test_changed_secret_key_asks_to_reconnect(owner, fake, monkeypatch):
+async def test_changed_secret_key(owner, fake, monkeypatch, caplog):
     [c] = (await connect(owner)).json()["connections"]
     monkeypatch.setattr(get_settings(), "secret_key", "another")
     assert await sync_banks({}) == 0
-    assert (await banks(owner))[0]["needs_reconnect"] is True
-    r = await owner.post("h/bank/link", json={"connection_id": c["id"]})
-    assert r.status_code == 409 and "Disconnect" in r.json()["detail"]
+    assert (await banks(owner))[0]["problem"] == "key"
+    assert (await owner.post("h/bank/link", json={"connection_id": c["id"]})).status_code == 409
+    # Putting the key back is enough to carry on.
+    monkeypatch.setattr(get_settings(), "secret_key", "a real key")
+    assert await sync_banks({}) == 1
+    assert (await banks(owner))[0]["problem"] is None
+    monkeypatch.setattr(get_settings(), "secret_key", "another")
     assert (await owner.delete(f"h/bank/connections/{c['id']}")).status_code == 204
+    assert "item-1" in caplog.text  # its access is still running at Plaid
 
 
-async def test_an_account_two_people_share_comes_in_once(owner, danny, fake):
+@pytest.mark.parametrize("code, problem", [
+    ("ITEM_NOT_FOUND", "ended"), ("INVALID_ACCESS_TOKEN", "ended"), ("USER_SETUP_REQUIRED", "sign_in"),
+    ("ACCESS_NOT_GRANTED", "sign_in"), ("INTERNAL_SERVER_ERROR", None),
+])
+async def test_lasting_problems_are_told_from_outages(owner, fake, code, problem):
+    await connect(owner)
+    fake.error = code
+    assert (await check(owner))["connections"][0]["problem"] == problem
+
+
+async def shared_bank(owner, danny, fake):
+    """Danny's connection reaches the household's checking account and one of Danny's own."""
     await connect(owner)
     await connect(danny)
     fake.accounts["access-2"] = [{**CHECKING, "account_id": "b1"}, {**CHECKING, "account_id": "b2", "mask": "2222"}]
     fake.add(tx("t1", 5))
     fake.add(tx("same", 5, account_id="b1"), tx("own", 6, account_id="b2"), token="access-2")
+
+
+async def test_an_account_two_people_share_comes_in_once(owner, danny, fake):
+    await shared_bank(owner, danny, fake)
     await sync_banks({})
     assert [r.plaid_id for r in await rows()] == ["own", "t1"]
     theirs = next(c for c in await banks(danny) if c["mine"])
     assert [a["shared"] for a in theirs["accounts"]] == [True, False]
+
+
+async def test_a_shared_account_comes_in_once_whoever_is_read_first(owner, danny, fake):
+    await shared_bank(owner, danny, fake)
+    _, theirs = await stored()
+    async with SessionLocal() as db:
+        assert await service.sync_connection(db, theirs.id)
+    await sync_banks({})
+    await sync_banks({})
+    assert [r.plaid_id for r in await rows()] == ["own", "same"]
+
+
+async def test_a_shared_account_survives_the_other_connection(owner, danny, fake):
+    await shared_bank(owner, danny, fake)
+    await sync_banks({})
+    [c] = [c for c in await banks(owner) if c["mine"]]
+    await owner.delete(f"h/bank/connections/{c['id']}")
+    await sync_banks({})
+    await sync_banks({})
+    assert [r.plaid_id for r in await rows()] == ["own", "same"]
+
+
+async def test_accounts_that_only_end_alike_are_not_shared(owner, danny, fake):
+    await connect(owner)
+    await connect(danny)
+    fake.accounts["access-2"] = [{**CHECKING, "account_id": "b1", "name": "Savings", "subtype": "savings"}]
+    fake.add(tx("t1", 5))
+    fake.add(tx("t2", 5, account_id="b1"), token="access-2")
+    await sync_banks({})
+    assert [r.plaid_id for r in await rows()] == ["t1", "t2"]
+
+
+def test_database_errors_do_not_quote_transactions():
+    assert engine.sync_engine.hide_parameters
 
 
 def test_merchant_keys():

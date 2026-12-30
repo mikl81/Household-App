@@ -58,7 +58,8 @@ class HouseholdScoped:
 
 # Tests run each case in its own event loop, so they can't share pooled connections.
 _pool = {"poolclass": NullPool} if get_settings().env == "test" else {"pool_pre_ping": True}
-engine = create_async_engine(get_settings().database_url, **_pool)
+# Errors would otherwise quote the row being saved, bank transactions included, in the logs.
+engine = create_async_engine(get_settings().database_url, hide_parameters=True, **_pool)
 SessionLocal = async_sessionmaker(engine, expire_on_commit=False)
 
 

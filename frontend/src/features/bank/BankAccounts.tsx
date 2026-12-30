@@ -2,7 +2,7 @@ import { useCallback, useEffect, useRef, useState } from 'react';
 import { isHere } from '../../lib/address';
 import { api, ApiError } from '../../lib/api';
 import { useHousehold } from '../../state/household';
-import { connectBank, type Bank, type BankStatus, type Start } from './plaidLink';
+import { connectBank, saveAgain, unsavedBank, type Bank, type BankStatus, type Start } from './plaidLink';
 
 const STARTS: { id: Start; label: string }[] = [
   { id: 'today', label: 'Today' },
@@ -16,7 +16,9 @@ const clock = (iso: string) => new Date(iso).toLocaleString('en-US', { weekday: 
 const message = (e: unknown) => (e instanceof ApiError ? e.message : 'Something went wrong. Try again.');
 
 function state(b: Bank) {
-  if (b.needs_reconnect) return `${b.institution} wants you to sign in again.`;
+  if (b.problem === 'sign_in') return `${b.institution} wants ${b.mine ? 'you' : b.member_name} to sign in again.`;
+  if (b.problem === 'ended') return "Plaid can't reach this bank any more. Disconnect it, then connect it again.";
+  if (b.problem === 'key') return 'HH_SECRET_KEY changed on the server. Put the old one back, or disconnect this bank here and at my.plaid.com, then connect it again.';
   return b.synced_at ? `Checked ${clock(b.synced_at)}` : 'Waiting for its first transactions…';
 }
 
@@ -29,6 +31,8 @@ export function BankAccounts({ scrollTo }: { scrollTo: boolean }) {
   const [stopping, setStopping] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
+  /** A bank that was signed in to but not saved. */
+  const [unsaved, setUnsaved] = useState(() => unsavedBank(base));
   const open = useRef(true);
 
   useEffect(() => {
@@ -49,7 +53,7 @@ export function BankAccounts({ scrollTo }: { scrollTo: boolean }) {
   }, [scrollTo, loaded]);
 
   // Asks a few times for a new bank's first transactions, then leaves it to the hourly check.
-  const waiting = status?.connections.some((c) => !c.synced_at && !c.needs_reconnect) ?? false;
+  const waiting = status?.connections.some((c) => !c.synced_at && !c.problem) ?? false;
   const [tries, setTries] = useState(0);
   const checkQuietly = useCallback(async () => {
     try {
@@ -76,7 +80,10 @@ export function BankAccounts({ scrollTo }: { scrollTo: boolean }) {
       if (s) setStatus(s);
     } catch (e) {
       setError(message(e));
+      // It may have gone through all the same.
+      await api<BankStatus>('GET', `${base}/bank`).then(setStatus, () => {});
     } finally {
+      setUnsaved(unsavedBank(base));
       setBusy(false);
     }
   };
@@ -84,7 +91,7 @@ export function BankAccounts({ scrollTo }: { scrollTo: boolean }) {
     run(async () => {
       const before = new Map(status!.connections.map((c) => [c.id, c.synced_at]));
       const s = await api<BankStatus>('POST', `${base}/bank/sync`);
-      const missed = s.connections.filter((c) => !c.needs_reconnect && c.synced_at && c.synced_at === before.get(c.id));
+      const missed = s.connections.filter((c) => !c.problem && c.synced_at && c.synced_at === before.get(c.id));
       if (missed.length) setError(`Plaid didn't answer for ${missed.map((c) => c.institution).join(', ')}. Try again in a minute.`);
       return s;
     });
@@ -114,7 +121,7 @@ export function BankAccounts({ scrollTo }: { scrollTo: boolean }) {
               </p>
               <Accounts bank={b} />
               <div className="row">
-                {b.needs_reconnect && here && <button className="pri" disabled={busy} onClick={() => void run(() => connectBank(base, start, b.id))}>Sign in again<span className="sr-only"> to {b.institution}</span></button>}
+                {b.problem === 'sign_in' && here && <button className="pri" disabled={busy} onClick={() => void run(() => connectBank(base, start, status.connections.length, b.id))}>Sign in again<span className="sr-only"> to {b.institution}</span></button>}
                 <button className="ghost" disabled={busy} onClick={() => setStopping(b.id)}>Disconnect<span className="sr-only"> {b.institution}</span></button>
               </div>
               {stopping === b.id && (
@@ -132,11 +139,17 @@ export function BankAccounts({ scrollTo }: { scrollTo: boolean }) {
             <div key={b.id} className="gaccount">
               <p>
                 <b>{b.institution}</b>
-                <small>Connected by {b.member_name}. {state(b).replace('wants you', `wants ${b.member_name}`)}</small>
+                <small>Connected by {b.member_name}. {state(b)}</small>
               </p>
               <Accounts bank={b} />
             </div>
           ))}
+          {unsaved && (
+            <div className="gstop" role="alert">
+              <p>You signed in to {unsaved}, but it wasn't saved. Save it now, so you don't have to sign in again and use another of Plaid's 10 connections.</p>
+              <button className="pri" disabled={busy} onClick={() => void run(() => saveAgain(base))}>Save {unsaved}</button>
+            </div>
+          )}
           {here ? (
             <div className="bankadd">
               <label>
@@ -145,12 +158,13 @@ export function BankAccounts({ scrollTo }: { scrollTo: boolean }) {
                   {STARTS.map((s) => <option key={s.id} value={s.id}>{s.label}</option>)}
                 </select>
               </label>
-              <button disabled={busy} onClick={() => void run(() => connectBank(base, start))}>{mine.length ? 'Connect another bank' : 'Connect a bank'}</button>
+              <button disabled={busy} onClick={() => void run(() => connectBank(base, start, status.connections.length))}>{mine.length ? 'Connect another bank' : 'Connect a bank'}</button>
             </div>
           ) : (
             <p className="note">To connect a bank, open the app at <a href={status.app_url}>{status.app_url}</a>.</p>
           )}
-          {status.connections.some((c) => !c.needs_reconnect) && <button disabled={busy} onClick={() => void checkNow()}>Check banks now</button>}
+          {mine.length > 0 && here && <p className="note">Connect each bank once. If one above asks you to sign in again, use its own button: connecting it anew uses another of Plaid's 10 connections.</p>}
+          {status.connections.length > 0 && <button disabled={busy} onClick={() => void checkNow()}>Check banks now</button>}
           <p className="note">You sign in to your bank in Plaid's window, so the app never sees your password. It can read transactions and can't move money. New ones are checked every hour. They aren't added to the Budget yet; that comes with the next update.</p>
         </>
       )}
@@ -166,7 +180,7 @@ function Accounts({ bank }: { bank: Bank }) {
       {bank.accounts.map((a, i) => (
         <li key={i}>
           {a.name}{a.mask && ` ··${a.mask}`}
-          {a.shared && <small>Already brought in by an earlier connection</small>}
+          {a.shared && <small>Already brought in by another connection</small>}
         </li>
       ))}
     </ul>

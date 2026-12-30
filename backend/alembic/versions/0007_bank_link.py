@@ -27,7 +27,7 @@ def upgrade() -> None:
     sa.Column('cursor', sa.Text(), nullable=True),
     sa.Column('start_date', sa.Date(), nullable=False),
     sa.Column('accounts', sa.JSON().with_variant(postgresql.JSONB(astext_type=sa.Text()), 'postgresql'), nullable=False),
-    sa.Column('needs_reconnect', sa.Boolean(), nullable=False),
+    sa.Column('problem', sa.String(length=20), nullable=True),
     sa.Column('synced_at', sa.DateTime(timezone=True), nullable=True),
     sa.Column('id', sa.Uuid(), nullable=False),
     sa.Column('household_id', sa.Uuid(), nullable=False),

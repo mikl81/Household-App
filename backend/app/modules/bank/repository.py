@@ -10,14 +10,23 @@ from .models import BankConnection, BankTransaction
 
 
 async def list_connections(db: AsyncSession, household_id: uuid.UUID) -> list[tuple[BankConnection, Member]]:
-    """Oldest first: when two reach the same account, the oldest brings it in."""
     q = (
         select(BankConnection, Member)
         .join(Member, Member.id == BankConnection.member_id)
-        .where(BankConnection.household_id == household_id)
+        .where(BankConnection.household_id == household_id, Member.removed_at.is_(None))
         .order_by(BankConnection.created_at, BankConnection.id)
     )
     return [(c, m) for c, m in (await db.execute(q)).all()]
+
+
+async def same_bank(db: AsyncSession, connection: BankConnection) -> list[BankConnection]:
+    """The household's other connections to this one's bank."""
+    q = select(BankConnection).where(
+        BankConnection.household_id == connection.household_id,
+        BankConnection.institution_id == connection.institution_id,
+        BankConnection.id != connection.id,
+    )
+    return list(await db.scalars(q))
 
 
 async def member_connections(db: AsyncSession, household_id: uuid.UUID, member_id: uuid.UUID) -> list[BankConnection]:

@@ -168,8 +168,9 @@ fake banks first.
 
 - Connect from a browser on the PC. On an iPad, the Home Screen app may send you to a different browser for your bank's page.
 - If a bank asks you to sign in again, press **Sign in again** under it. That doesn't use another connection.
-- Keep `HH_SECRET_KEY` the same. After changing it, each bank has to be disconnected and connected again, which uses
-  another of the 10.
+- Keep `HH_SECRET_KEY` the same. Without the old one, each bank has to be disconnected and connected again, which uses
+  another of the 10. The app can't end the old access then, so end it yourself at [my.plaid.com](https://my.plaid.com).
+- Disconnect real banks before changing `HH_PLAID_ENV` back to `sandbox`. In test mode the app can't end their access.
 
 ## Updating
 
