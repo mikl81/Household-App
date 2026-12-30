@@ -6,6 +6,7 @@ import { monthKey, MONTHS } from '../../lib/dates';
 import { money } from '../../lib/money';
 import { useHousehold } from '../../state/household';
 import { useUi } from '../../state/ui';
+import { BankReview } from '../bank/BankReview';
 import { BillsCard } from './BillsCard';
 import { IncomeCard } from './IncomeCard';
 import { BudgetTable } from './BudgetTable';
@@ -94,6 +95,8 @@ export function BudgetPage() {
       </div>
 
       <SpendingHeatMap />
+
+      <BankReview />
 
       <div className="card">
         <h3 id="transactions" tabIndex={-1}>{filter ? `${filter} transactions` : 'Transactions'}</h3>

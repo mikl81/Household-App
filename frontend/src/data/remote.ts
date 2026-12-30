@@ -57,6 +57,26 @@ export interface RemoteItem {
   people: { name: string }[];
 }
 
+/** A bank transaction that isn't in the Budget. */
+export interface RemoteBankRow {
+  id: string;
+  date: DayKey;
+  description: string;
+  account: string;
+  amount_cents: number;
+  currency: string | null;
+  /** A transaction in the Budget it could be. */
+  match: { id: string; date: DayKey; description: string; amount_cents: number } | null;
+  suggestion: { category_id: string | null; is_income: boolean } | null;
+}
+export interface RemoteReview {
+  /** Whether anyone in the household has a bank connected. */
+  connected: boolean;
+  waiting: RemoteBankRow[];
+  pending: RemoteBankRow[];
+  aside: RemoteBankRow[];
+}
+
 const nameOf = (categories: RemoteCategory[], id: string | null) => categories.find((c) => c.id === id)?.name ?? '';
 
 export function toItem(r: RemoteItem, categories: RemoteCategory[]): Item {

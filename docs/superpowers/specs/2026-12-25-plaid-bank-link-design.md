@@ -1,6 +1,6 @@
 # Plaid bank link: design
 
-Status: Michael chose Plaid's free plan on 2026-12-25. Plan tasks 1 to 4 are built; 5 to 8 are next. The readable version is https://claude.ai/artifact/SuZZbjQKpqyTb8Kkiehpv1.
+Status: Michael chose Plaid's free plan on 2026-12-25. Plan tasks 1 to 7 are built; 8, the run in Sandbox, needs Michael's keys. The readable version is https://claude.ai/artifact/SuZZbjQKpqyTb8Kkiehpv1.
 Plaid facts were read from its docs on 2026-12-25 (links in that document).
 
 ## Intent
@@ -52,7 +52,7 @@ times a day and the sync cursor catches up after the PC sleeps.
   `LOAN_PAYMENTS_CREDIT_CARD_PAYMENT` only when the household has a credit account connected. Payment apps, cash
   withdrawals, wires and deposits go to review: they can be real spending or income. Anything aside can be moved back.
 - **Familiar:** the last two transactions added from this merchant in the same direction have the same category now.
-  Editing a category in the table therefore teaches it.
+  Editing a category in the table therefore teaches it. Payment apps, cash and other transfers never file themselves.
 - **Bank corrections** change a budget row only where it still equals what the bank link last saved. A posted
   transaction the bank withdraws takes its row with it on the same condition, and only if the link created the row.
 - **Deleted in the Budget:** stays deleted.
@@ -60,7 +60,8 @@ times a day and the sync cursor catches up after the PC sleeps.
   sign-in problem uses Plaid's update mode, which doesn't use another of the 10 connections.
 - **Dates** use `authorized_date`, else `date`. **Descriptions** use `merchant_name`, else `name`.
 - **An account two people share** (same bank, kind, last digits and name) comes in only through the connection read first. Plaid gives
-  it different ids in each, so it would otherwise be counted twice.
+  it different ids in each, so it would otherwise be counted twice. If the bank shows it under two names, its owner says so in
+  Settings; that takes out what it added, except rows someone changed.
 - **Disconnecting** tells Plaid first and fails if Plaid can't be reached. Forgetting the token would leave the access running.
 - **A changed `HH_SECRET_KEY`** loses the access for good: the bank has to be disconnected and connected again, which
   uses another of the 10 connections. The old access has to be ended at my.plaid.com.

@@ -36,8 +36,8 @@ function phrase(n: number, type: Item['type'], reason: Reason) {
   return reason === 'Overdue' || reason === 'Missed' || reason === 'Past due' ? `${n} ${r} ${noun}` : `${n} ${noun} ${r}`;
 }
 
-/** Counts flagged items, plus anything that isn't an item (`notes`), such as a month over budget. */
-function tally(parts: [Item[], Reason][], notes: string[] = []): Attention {
+/** Counts flagged items, bank transactions to file, and anything else that isn't an item (`notes`), such as a month over budget. */
+function tally(parts: [Item[], Reason][], notes: string[] = [], toFile = 0): Attention {
   const flags = parts.flatMap(([items, reason]) => items.map((item) => ({ item, reason }))).sort((a, b) => byDateTime(a.item, b.item));
   const groups = new Map<string, Flag[]>();
   for (const f of flags) {
@@ -46,7 +46,8 @@ function tally(parts: [Item[], Reason][], notes: string[] = []): Attention {
   }
   const named = flags.length <= MAX_NAMED;
   const why = [...groups.values()].map((g) => phrase(g.length, g[0].item.type, g[0].reason) + (named ? `: ${g.map((f) => f.item.title).join(', ')}` : ''));
-  return { count: flags.length + notes.length, why: [...why, ...notes].join('; '), flags };
+  if (toFile) why.push(`${toFile} bank transaction${toFile === 1 ? '' : 's'} to file`);
+  return { count: flags.length + notes.length + toFile, why: [...why, ...notes].join('; '), flags };
 }
 
 /** Why this item is counted on a tab, or undefined when it isn't. */
@@ -57,7 +58,7 @@ export const reasonFor = (a: Attention, id: string) => a.flags.find((f) => f.ite
  * can be dealt with. Home has no count because it already sums up the others.
  */
 export function useAttention(): Record<Exclude<Route, 'home'>, Attention> {
-  const { items, transactions, budgets: plan, categories } = useHousehold();
+  const { items, transactions, budgets: plan, categories, bank } = useHousehold();
   const { now, today } = useUi();
   return useMemo(() => {
     const nowHm = hm(now);
@@ -98,7 +99,8 @@ export function useAttention(): Record<Exclude<Route, 'home'>, Attention> {
           [bills.filter((b) => b.date === today), 'Due today'],
         ],
         budget > 0 && left < 0 ? ['the month is over budget'] : budget > 0 && left < owed ? ["the month's budget won't cover its bills"] : [],
+        bank?.waiting.length,
       ),
     };
-  }, [items, transactions, plan, categories, now, today]);
+  }, [items, transactions, plan, categories, bank, now, today]);
 }
