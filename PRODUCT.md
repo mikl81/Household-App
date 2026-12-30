@@ -43,7 +43,7 @@ Three things matter equally, and a calendar, a budget app and a chore chart used
 - Month calendar with each day's income and expenses beside its items. It switches between the events view and a spending heat map.
 - Item types: event, task, errand, chore and bill due. Items can be added, edited, coloured, deleted and checked off (tasks, errands and chores), and each opens in a detail pop-up.
 - Events page (what's coming up), Chores page (progress by person, check-offs), and Budget page (spreadsheet-style editable tables, spending-by-category pie chart, daily spending heat map, upcoming bills).
-- Import from Google Calendar: each person can connect their account and tick calendars. Their entries are sorted into the five item types and saved in the app, where they work like any other item. Nothing is written to Google. Off until it is set up (`HOSTING.md` step 7).
+- Import from Google Calendar: each person can connect their account and tick calendars. Their entries are sorted into the five item types and saved in the app, where they work like any other item. Repeating entries keep Google's pattern and can be changed or deleted for one date or for that date and all later ones, as can repeats made in the app. Nothing is written to Google. Off until it is set up (`HOSTING.md` step 7).
 - Bank transactions through Plaid: each person can connect their banks in Settings, and the app reads new transactions every hour. They are collected but not yet added to the Budget. Off until it is set up (`HOSTING.md` step 8).
 - Statement upload, which is still simulated in the front end.
 - Spreadsheet import: an Excel or CSV template to download, fill in and upload, which updates monthly amounts and adds transactions after a check.

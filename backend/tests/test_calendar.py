@@ -26,7 +26,7 @@ async def test_repeats_share_a_series(owner):
     })
     items = r.json()
     assert [i["date"] for i in items] == ["2026-01-31", "2026-02-28", "2026-03-31", "2026-04-30"]
-    assert len({i["series_id"] for i in items}) == 1
+    assert len({i["series_id"] for i in items}) == 1 and {i["repeats"] for i in items} == {"Every month"}
 
     # Changing the series from the second one on leaves the first alone.
     r = await owner.patch(f"h/calendar/items/{items[1]['id']}", params={"series": True}, json={"title": "Rent"})
