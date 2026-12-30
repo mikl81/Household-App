@@ -11,7 +11,7 @@ export type Dialog =
   | { kind: 'upload' }
   | { kind: 'import' }
   | { kind: 'category'; name: string }
-  | { kind: 'settings'; at?: 'google' }
+  | { kind: 'settings'; at?: 'google' | 'bank' }
   | null;
 
 export interface Toast {

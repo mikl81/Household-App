@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState } from 'react';
 import { TYPE_ORDER } from '../../data/constants';
 import type { ItemType } from '../../data/types';
+import { isHere } from '../../lib/address';
 import { api, ApiError } from '../../lib/api';
 import { useHousehold } from '../../state/household';
 
@@ -24,14 +25,6 @@ const message = (e: unknown) => (e instanceof ApiError ? e.message : 'Something 
 /** "12 events, 3 chores" */
 const tally = (n: Partial<Record<ItemType, number>>) =>
   TYPE_ORDER.filter((t) => n[t]).map((t) => `${n[t]} ${t}${n[t] === 1 ? '' : 's'}`).join(', ');
-/** Google only sends people back to the one address it was told about. */
-const isHere = (address: string) => {
-  try {
-    return new URL(address).origin === window.location.origin;
-  } catch {
-    return false;
-  }
-};
 
 /** Settings: connect your Google account and choose which of its calendars to import. */
 export function GoogleCalendars({ scrollTo }: { scrollTo: boolean }) {
