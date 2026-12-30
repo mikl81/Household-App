@@ -60,6 +60,8 @@ const letGo = (d: Data, id: string): Data => ({
 /** What arrived, when it isn't simply the amount expected. */
 export interface Received {
   amount?: number;
+  /** The day it arrived, when someone picked it. */
+  date?: DayKey;
   /** The income in the Budget that is this pay. */
   transaction?: string;
   /** It isn't the one with nearly the same amount, so add it. */
@@ -245,12 +247,12 @@ function useHouseholdStore() {
       receive: (id: string, how: Received = {}) =>
         save(
           async () => {
-            const received = { amount_cents: how.amount, transaction_id: how.transaction, separate: how.separate };
+            const received = { amount_cents: how.amount, date: how.date, transaction_id: how.transaction, separate: how.separate };
             const rows = await api<RemoteItem[]>('PATCH', `${base}/calendar/items/${id}`, { done: true, received });
             const { date } = rows[0];
-            // The transaction may be new, and is dated on its day or today, whichever is first.
-            const start = date < today ? date : today;
-            const path = `${base}/budget/transactions?start=${addDays(start, -5)}&end=${addDays(date, 5)}`;
+            // The transaction may be new, and is dated on the day it was expected, today or the day picked.
+            const days = [date, today, how.date ?? today].sort();
+            const path = `${base}/budget/transactions?start=${addDays(days[0], -5)}&end=${addDays(days[2], 5)}`;
             // The tick is saved by now, so not hearing back about the money is no reason to say otherwise.
             const found = await api<RemoteTransaction[]>('GET', path).catch(() => {
               void refresh();

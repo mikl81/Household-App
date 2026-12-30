@@ -90,7 +90,7 @@ async def _receive(db: AsyncSession, caller: Caller, item: Item, how: Received) 
     if amount is None and how.transaction_id is None:
         raise _bad("Enter the amount that arrived")
     tx, item.made_transaction = await budget.receive(
-        db, caller, item.date, item.title, amount, how.transaction_id, how.separate
+        db, caller, item.date, item.title, amount, how.date, how.transaction_id, how.separate
     )
     item.transaction_id = tx.id
     if item.amount_cents is None:

@@ -65,6 +65,8 @@ const PAY_CLOSE = 0.05;
 export const LATE_INCOME_DAYS = 30;
 
 const daysApart = (a: DayKey, b: DayKey) => Math.round(Math.abs(Date.parse(a) - Date.parse(b)) / 864e5);
+/** The day pay ticked today is taken to have arrived. A few days late usually means it was ticked late; longer, that it came late. */
+export const arrivalDay = (pay: Item, today: DayKey) => (pay.date <= today && daysApart(pay.date, today) <= PAY_DAYS ? pay.date : today);
 /** The income in the Budget that no paycheck has. */
 const freeIncome = (items: Item[], tx: Transaction[]) => {
   const taken = new Set(items.map((i) => i.transaction));
@@ -73,13 +75,13 @@ const freeIncome = (items: Item[], tx: Transaction[]) => {
 
 /**
  * The income in the Budget that this paycheck is (same amount, around that day), or else one that
- * could be it because the amount is close, or because it came well before its day. One already
+ * could be it because the amount is close, or because it came well before or after its day. One already
  * taken by another paycheck doesn't count.
  */
-export function payFound(pay: Item, amount: number | undefined, items: Item[], tx: Transaction[], today: DayKey): { same?: Transaction; close?: Transaction } {
+export function payFound(pay: Item, amount: number | undefined, items: Item[], tx: Transaction[], today: DayKey, arrived = arrivalDay(pay, today)): { same?: Transaction; close?: Transaction } {
   if (amount == null || amount <= 0) return {};
-  const from = addDays(pay.date < today ? pay.date : today, -PAY_DAYS);
-  const to = addDays(pay.date, PAY_DAYS);
+  const from = addDays(pay.date < arrived ? pay.date : arrived, -PAY_DAYS);
+  const to = addDays(pay.date > arrived ? pay.date : arrived, PAY_DAYS);
   const away = (t: Transaction) => daysApart(t.date, pay.date);
   const found = freeIncome(items, tx).filter((t) => t.date >= from && t.date <= to).sort((a, b) => away(a) - away(b));
   const equal = found.filter((t) => t.amount === amount);

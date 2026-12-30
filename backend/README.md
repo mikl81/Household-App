@@ -113,8 +113,8 @@ A paycheck is an item of type `income`. The budget only ever counts transactions
 
 - Ticking it (`PATCH calendar/items/{id}` with `done`, and `received` for what arrived) looks for income in the budget of the same
   amount within 5 days that no other paycheck has. If there is one it is used; otherwise a transaction is added, dated on the
-  item's day or today, whichever is first (`receive` in `budget/service.py`).
-- Income within 5%, or for pay ticked early income from well before its day, could also be someone else's pay, so the answer is 409 until the person says: `received.transaction_id` or
+  item's day, or today if it came early or more than 5 days late, unless `received.date` says when (`receive` in `budget/service.py`).
+- Income within 5%, or income of the pay's amount further from its day when it came early or late, could also be someone else's pay, so the answer is 409 until the person says: `received.transaction_id` or
   `received.separate`. The app works out the same thing beforehand (`payFound` in `selectors.ts`) and asks in the pop-up.
 - Unticking, or changing the kind, removes the transaction only if the tick added it. Deleting the item keeps it.
   Putting back a deleted transaction (`pay_for`) links the two again.
@@ -130,6 +130,7 @@ A paycheck is an item of type `income`. The budget only ever counts transactions
 - A transaction with the same date, description and amount as a saved one is marked `already`, and the app leaves it
   unchecked. Each saved one accounts for one row, so two equal purchases on a day can both be added.
 - Income of the same amount within 5 days of a paycheck that ticking added is `already` too, whatever it is called in the file.
+  Within 5% it is `ticked_pay`: the app leaves it unchecked and asks if it is the same pay.
 - `saved_matches` goes back with each row when saving. If it no longer holds, someone saved the rows meanwhile (or the
   same save was sent twice), and the import is refused.
 - An empty starting month means this month. Earlier months, and later months with their own amount, keep theirs.

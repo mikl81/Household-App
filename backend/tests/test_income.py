@@ -104,6 +104,20 @@ async def test_ticking_early_doesnt_take_the_last_pay(owner):
     assert (await patch(owner, p, done=True, received={"transaction_id": old["id"]}))["transaction_id"] == old["id"]
 
 
+async def test_late_pay(owner):
+    tx = await add(owner, day(-1))
+    p = await pay(owner, day(-20))
+    assert "$2,500.00" in await patch(owner, p, 409, done=True)  # it could be the next pay, so it asks
+    assert (await patch(owner, p, done=True, received={"transaction_id": tx["id"]}))["transaction_id"] == tx["id"]
+    q = await pay(owner, day(-20), title="Other")
+    await patch(owner, q, 422, done=True, received={"date": day(1)})
+    await patch(owner, q, done=True)
+    assert [t["date"] for t in await _txs(owner) if t["description"] == "Other"] == [day(0)]
+    await patch(owner, q, done=False)
+    await patch(owner, q, done=True, received={"date": day(-10)})
+    assert [t["date"] for t in await _txs(owner) if t["description"] == "Other"] == [day(-10)]
+
+
 async def test_ticking_again_with_something_else(owner):
     p = await pay(owner)
     await patch(owner, p, done=True, received={"amount_cents": 250000})
@@ -199,6 +213,21 @@ async def test_a_file_with_pay_already_ticked(owner):
     assert [t["already"] for t in exact["transactions"]] == [False, True]
     assert (await owner.post("h/budget/import", json=_kept(p))).is_success
     assert len(await _txs(owner)) == 3
+
+
+async def test_a_file_with_nearly_the_same_pay(owner):
+    await patch(owner, await pay(owner, day(-3)), done=True)
+    head = "Date,Description,Type,Category,Amount\n"
+    rows = f"{day(-3)},ACME,Income,,2512.34\n{day(-2)},DANNY,Income,,2490\n{day(-2)},FAR OFF,Income,,2700\n"
+    p = await _preview(owner, head + rows)
+    assert [t["already"] for t in p["transactions"]] == [False] * 3
+    # One paycheck can only be one of them.
+    assert [bool(t["ticked_pay"]) for t in p["transactions"]] == [True, False, False]
+    assert p["transactions"][0]["ticked_pay"].startswith("Paycheck, $2,500.00 on ")
+    # The same amount is chosen over a close one that comes first.
+    p = await _preview(owner, f"{head}{day(-3)},ACME,Income,,2512.34\n{day(-1)},PAYROLL,Income,,2500\n")
+    assert [(t["already"], bool(t["ticked_pay"])) for t in p["transactions"]] == [(False, False), (True, False)]
+    assert (await owner.post("h/budget/import", json=_kept(p, include_already=True))).is_success
 
 
 async def test_ticking_while_a_file_is_open(owner):

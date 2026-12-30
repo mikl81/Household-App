@@ -69,14 +69,14 @@ async def _ticked(db: AsyncSession, household_id: uuid.UUID, dates: Iterable[dt.
 
 
 def _pay_for(ticked: list[Transaction], date: dt.date, description: str, amount_cents: int) -> list[Transaction]:
-    """The ticked paychecks this row could be, closest first. One that looks the same in every way is already counted."""
+    """The ticked paychecks this row could be: the same amount first, then nearly the same. One that looks the same in every way is already counted."""
     row = _same(date, description, amount_cents)
     fits = [
         t for t in ticked
-        if t.amount_cents == amount_cents and abs((t.date - date).days) <= service.PAY_DAYS
+        if abs(t.amount_cents - amount_cents) <= t.amount_cents * service.PAY_CLOSE and abs((t.date - date).days) <= service.PAY_DAYS
         and _same(t.date, t.description, t.amount_cents) != row
     ]
-    return sorted(fits, key=lambda t: abs((t.date - date).days))
+    return sorted(fits, key=lambda t: (t.amount_cents != amount_cents, abs((t.date - date).days)))
 
 
 async def preview(db: AsyncSession, caller: Caller, data: bytes) -> ImportPreview:
@@ -130,17 +130,30 @@ async def preview(db: AsyncSession, caller: Caller, data: bytes) -> ImportPrevie
     # A paycheck that was ticked as received accounts for one row too, unless a row above was the same in every way.
     ticked = await _ticked(db, caller.household_id, (t.date for t in found.transactions))
     unused = [t for t in ticked if left[_same(t.date, t.description, t.amount_cents)] > 0]
+    # Equal amounts choose first. A close one is only a question for the person.
+    could_be: dict[int, Transaction] = {}
+    for equal in (True, False):
+        for n, t in enumerate(found.transactions):
+            if repeats[n] or n in could_be or t.category is not None:
+                continue
+            pay = next((p for p in _pay_for(unused, t.date, t.description, t.amount_cents) if (p.amount_cents == t.amount_cents) == equal), None)
+            if pay is None:
+                continue
+            unused.remove(pay)
+            if equal:
+                repeats[n] = True
+            else:
+                could_be[n] = pay
     transactions = []
-    for t, repeat in zip(found.transactions, repeats):
+    for n, (t, repeat) in enumerate(zip(found.transactions, repeats)):
         key = _same(t.date, t.description, t.amount_cents)
-        pay = _pay_for(unused, t.date, t.description, t.amount_cents)
-        if pay and not repeat and t.category is None:
-            unused.remove(pay[0])
-            repeat = True
+        pay = could_be.get(n)
         transactions.append(ImportTransactionRow(
             date=t.date, description=t.description, amount_cents=t.amount_cents, is_income=t.category is None,
             category=names.get((t.category or "").lower()), written_category=t.category or "",
-            already=repeat, saved_matches=existing[key] + len(_pay_for(ticked, t.date, t.description, t.amount_cents)),
+            already=repeat,
+            ticked_pay=f"{pay.description}, ${pay.amount_cents / 100:,.2f} on {pay.date:%b} {pay.date.day}" if pay else None,
+            saved_matches=existing[key] + len(_pay_for(ticked, t.date, t.description, t.amount_cents)),
         ))
     return ImportPreview(
         budget=budget, transactions=transactions, unchanged=unchanged, problems=problems, ignored=found.ignored,

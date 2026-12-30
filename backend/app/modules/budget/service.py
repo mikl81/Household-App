@@ -253,12 +253,12 @@ async def is_free_income(db: AsyncSession, household_id: uuid.UUID, tx_id: uuid.
 
 async def receive(
     db: AsyncSession, caller: Caller, expected: dt.date, title: str, amount_cents: int | None,
-    tx_id: uuid.UUID | None, separate: bool,
+    arrived: dt.date | None, tx_id: uuid.UUID | None, separate: bool,
 ) -> tuple[Transaction, bool]:
     """The transaction for income that arrived, and whether it was added for it. Caller commits.
 
     Income of the same amount around that day is taken to be it. With nearly the same amount, or for pay
-    ticked early, it could also be other pay, so the person has to say (tx_id or separate).
+    that came early or late, it could also be other pay, so the person has to say (tx_id or separate).
     The amount is only needed without tx_id.
     """
     if tx_id is not None:
@@ -266,14 +266,18 @@ async def receive(
             raise _bad(422, "That income is no longer free to use. Look at it again")
         return await repository.get_transaction(db, caller.household_id, tx_id), False
     zone = await db.scalar(select(Household.timezone).where(Household.id == caller.household_id))
-    day = min(expected, dt.datetime.now(ZoneInfo(zone)).date())  # it can come early
+    today = dt.datetime.now(ZoneInfo(zone)).date()
     around = dt.timedelta(days=PAY_DAYS)
+    if arrived is not None and arrived > today:
+        raise _bad(422, "The day it arrived can't be after today")
+    # A few days late usually means it was ticked late. Longer than that, it probably came late.
+    day = arrived or (expected if today - around <= expected <= today else today)
     taken = select(_items.c.transaction_id).where(
         _items.c.household_id == caller.household_id, _items.c.transaction_id.is_not(None)
     )
     q = select(Transaction).where(
         Transaction.household_id == caller.household_id, Transaction.is_income,
-        Transaction.date >= day - around, Transaction.date <= expected + around, Transaction.id.not_in(taken),
+        Transaction.date >= min(day, expected) - around, Transaction.date <= max(day, expected) + around, Transaction.id.not_in(taken),
     )
     found = sorted(await db.scalars(q), key=lambda t: abs((t.date - expected).days))
     equal = [t for t in found if t.amount_cents == amount_cents]

@@ -17,13 +17,13 @@ export function useSetDone() {
       const title = `${it.title}: ${done ? '' : 'not '}received`;
       if (!done) {
         const tx = transactions.find((t) => t.id === it.transaction);
-        const back = tx && { amount: tx.amount, transaction: it.madeTransaction ? undefined : tx.id, separate: true };
+        const back = tx && { amount: tx.amount, date: tx.date > today ? undefined : tx.date, transaction: it.madeTransaction ? undefined : tx.id, separate: true };
         const body = it.madeTransaction ? 'Taken back out of the Budget.' : tx ? 'Its income stays in the Budget, as it was there before.' : 'It is expected again.';
         if (await setDone(it.id, false)) toast({ type: 'income', title, body, undo: back ? () => receive(it.id, back) : undefined });
         return;
       }
       const amount = how?.amount ?? it.amount;
-      const { same, close } = payFound(it, amount, items, transactions, today);
+      const { same, close } = payFound(it, amount, items, transactions, today, how?.date);
       const there = how?.transaction ? transactions.find((t) => t.id === how.transaction) : same;
       // Without an amount, or with one that may be there already, the pop-up asks first.
       if (!there && (amount == null || (close && !how?.separate))) return setDialog({ kind: 'item', id: it.id });

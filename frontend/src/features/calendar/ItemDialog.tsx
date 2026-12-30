@@ -4,7 +4,7 @@ import { Avatar } from '../../components/People';
 import { Glyph, statusOf } from '../../components/Status';
 import { TypeIcon } from '../../components/TypeIcon';
 import { doneWord, isCheckable, TYPE_ORDER, TYPES } from '../../data/constants';
-import { payFound, splitWho } from '../../data/selectors';
+import { arrivalDay, payFound, splitWho } from '../../data/selectors';
 import type { Item } from '../../data/types';
 import { hm, parseDay, relDay, shortDay } from '../../lib/dates';
 import { money2, parseCents } from '../../lib/money';
@@ -60,15 +60,20 @@ function Receive({ item }: { item: Item }) {
   const { today } = useUi();
   const setDone = useSetDone();
   const [text, setText] = useState(item.amount == null ? '' : (item.amount / 100).toFixed(2));
+  // Pay that is late may have come on another day than expected.
+  const late = item.date < today;
+  const [day, setDay] = useState(() => arrivalDay(item, today));
+  const date = late && day && day <= today ? day : undefined;
+  const ready = !late || !!date;
   const cents = parseCents(text);
   const amount = cents !== null && cents > 0 ? cents : undefined;
-  const { same, close } = payFound(item, amount, items, transactions, today);
+  const { same, close } = payFound(item, amount, items, transactions, today, date);
   return (
     <form
       className="receive"
       onSubmit={(e) => {
         e.preventDefault();
-        if (amount && !close) setDone(item.id, true, { amount });
+        if (amount && ready && !close) setDone(item.id, true, { amount, date });
       }}
     >
       <label>
@@ -78,17 +83,23 @@ function Receive({ item }: { item: Item }) {
           <input value={text} onChange={(e) => setText(e.target.value)} inputMode="decimal" placeholder="0.00" />
         </span>
       </label>
+      {late && (
+        <label>
+          Day it arrived
+          <input type="date" value={day} max={today} onChange={(e) => setDay(e.target.value)} />
+        </label>
+      )}
       {close && amount ? (
         <div className="payask" role="group" aria-label="Is this the same pay?">
           <p>The Budget already has <b>{money2(close.amount)}</b> of income on {shortDay(close.date)}: {close.description}. Is that this pay?</p>
           <div className="row">
             <button type="button" className="pri" onClick={() => setDone(item.id, true, { transaction: close.id })}>Yes, use it</button>
-            <button type="button" onClick={() => setDone(item.id, true, { amount, separate: true })}>No, add {money2(amount)}</button>
+            <button type="button" onClick={() => setDone(item.id, true, { amount, date, separate: true })} disabled={!ready}>No, add {money2(amount)}</button>
           </div>
         </div>
       ) : (
         <>
-          <button className="pri" disabled={!amount}>Mark as received</button>
+          <button className="pri" disabled={!amount || !ready}>Mark as received</button>
           <p className="note">{same ? `The Budget already has this on ${shortDay(same.date)}, so it won't be added again.` : 'This adds it to the Budget as income.'}</p>
         </>
       )}

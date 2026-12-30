@@ -35,6 +35,8 @@ class Received(BaseModel):
     """How ticking income should reach the budget. Without it, the amount expected is what arrived."""
 
     amount_cents: int | None = Field(default=None, gt=0)
+    # The day it arrived. Empty means the day it was expected, or today if it came early or more than a few days late.
+    date: dt.date | None = None
     # The income in the budget that is this pay, when someone picked it out.
     transaction_id: uuid.UUID | None = None
     # It isn't the one with nearly the same amount, so add it.

@@ -110,6 +110,7 @@ class ImportTransactionRow(BaseModel):
     category: str | None = Field(description="One the household has or the file adds; empty = not known")
     written_category: str = Field(description="The category as it is in the file")
     already: bool = Field(description="A saved transaction looks the same")
+    ticked_pay: str | None = Field(default=None, description="A ticked paycheck this could be, as its amount is close")
     saved_matches: int = Field(description="How many saved transactions look the same. Sent back when saving")
 
 
