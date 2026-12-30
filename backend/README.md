@@ -116,7 +116,7 @@ A paycheck is an item of type `income`. The budget only ever counts transactions
   item's day, or today if it came early or more than 5 days late, unless `received.date` says when (`receive` in `budget/service.py`).
 - Income within 5%, or income of the pay's amount further from its day when it came early or late, could also be someone else's pay, so the answer is 409 until the person says: `received.transaction_id` or
   `received.separate`. The app works out the same thing beforehand (`payFound` in `selectors.ts`) and asks in the pop-up.
-- Unticking, or changing the kind, removes the transaction only if the tick added it. Deleting the item keeps it.
+- Unticking, or changing the kind, removes the transaction only if the tick added it and no bank has reported it since (`source`). Deleting the item keeps it.
   Putting back a deleted transaction (`pay_for`) links the two again.
 - Ticks in one household wait for each other, so two people can't add the same pay twice.
 - A statement reader should skip pay that is already ticked, as the spreadsheet import does (`ticked_income`).
@@ -166,6 +166,25 @@ entry as an ordinary item (`importing.py`). Google can't push changes, because t
 Writing back later needs: the `calendar.events` scope in place of the read-only one in `client.py` (everyone connects again to
 agree to it), Google's own event id on `google_imports` (now only a hash of it is kept), and a choice of which calendar new items
 go to. For repeating entries, decide between changing one date and changing them all.
+
+## Banks
+
+Setup is in [../HOSTING.md](../HOSTING.md), step 8; without it the feature is off. Transactions come through Plaid and are only read.
+The design is in [../docs/superpowers/specs](../docs/superpowers/specs/2026-12-25-plaid-bank-link-design.md).
+
+- The worker asks Plaid for changes at seven minutes past every hour. Plaid can't notify the app, because the server isn't on the internet.
+- Each connection remembers a cursor, saved together with the changes it covers, so a PC that slept catches up without gaps or repeats.
+- Everything Plaid reports is kept in `bank_transactions`, not in the budget. Pending ones say `pending`; when one posts, Plaid
+  replaces it, and the final one waits as `review`. **Filing them in the budget isn't built yet.**
+- Amounts are turned round: Plaid counts money out as positive, the app as negative.
+- An account that two people share comes in only through the connection that was read first. It is recognised by bank, kind, last digits
+  and name. If that connection goes, the other one reads everything again.
+- Only the person who connected a bank can sign in to it again or disconnect it. Everyone in the household sees it.
+- Disconnecting tells Plaid first and fails if Plaid can't be reached, so access isn't left running unseen. After a changed
+  `HH_SECRET_KEY` it can't tell Plaid, and logs the connection's id instead.
+- Someone who leaves the household keeps their banks for five minutes, so a removal can be undone. Then the hourly job ends them.
+- `problem` says why a bank can't be read, apart from outages. Every bank is tried each round, so one that recovers clears itself.
+- Tokens and Plaid's answers are never logged, only its error codes.
 
 ## Main TODOs
 

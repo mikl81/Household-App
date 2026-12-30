@@ -2,6 +2,7 @@ import { AppMark } from './components/AppMark';
 import { DialogHost } from './components/DialogHost';
 import { Header } from './components/Header';
 import { Toasts } from './components/Toasts';
+import { usePlaidReturn } from './features/bank/plaidLink';
 import { BudgetPage } from './features/budget/BudgetPage';
 import { CalendarPage } from './features/calendar/CalendarPage';
 import { ChoresPage } from './features/chores/ChoresPage';
@@ -24,6 +25,7 @@ function Shell() {
   const { day, today } = useUi();
   const { loaded, sync } = useHousehold();
   useGoogleReturn();
+  usePlaidReturn();
   // Home is always about today, whatever day the other tabs are on.
   const ready = loaded(route === 'home' ? today : day);
   return (

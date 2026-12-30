@@ -1,5 +1,6 @@
 """Application settings, read from the environment (prefix HH_) or a .env file."""
 from functools import lru_cache
+from typing import Literal
 
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
@@ -30,11 +31,23 @@ class Settings(BaseSettings):
     # The address people open the app at. Google sends them back here after they agree.
     public_url: str = ""
 
+    # Banks through Plaid (HOSTING.md step 8). Off until both are set, with public_url and secret_key.
+    plaid_client_id: str = ""
+    plaid_secret: str = ""
+    plaid_env: Literal["sandbox", "production"] = "sandbox"
+
+    @property
+    def _real_key(self) -> bool:
+        """The secret key encrypts the stored Google and bank tokens, so it has to be a real one."""
+        return self.secret_key not in ("", "change-me")
+
     @property
     def google_ready(self) -> bool:
-        """The secret key encrypts the stored Google tokens, so it has to be a real one."""
-        real_key = self.secret_key not in ("", "change-me")
-        return real_key and bool(self.google_client_id and self.google_client_secret and self.public_url)
+        return self._real_key and bool(self.google_client_id and self.google_client_secret and self.public_url)
+
+    @property
+    def plaid_ready(self) -> bool:
+        return self._real_key and bool(self.plaid_client_id and self.plaid_secret and self.public_url)
 
     @property
     def is_production(self) -> bool:

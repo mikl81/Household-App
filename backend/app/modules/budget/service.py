@@ -292,9 +292,9 @@ async def receive(
 
 
 async def take_back(db: AsyncSession, caller: Caller, tx_id: uuid.UUID) -> None:
-    """Remove the transaction a tick added. Caller commits."""
+    """Remove the transaction a tick added, unless a bank has reported that money since. Caller commits."""
     tx = await repository.get_transaction(db, caller.household_id, tx_id)
-    if tx is not None:
+    if tx is not None and tx.source != "bank":
         await db.delete(tx)
         await db.flush()
 

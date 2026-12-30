@@ -30,6 +30,8 @@ export interface RemoteTransaction {
   is_income: boolean;
   amount_cents: number;
   upload_id: string | null;
+  /** "bank" once a bank reported it. */
+  source: 'bank' | null;
 }
 export interface RemoteItem {
   id: string;
@@ -109,6 +111,7 @@ export function toTransaction(r: RemoteTransaction, categories: RemoteCategory[]
     category: r.is_income ? INCOME : nameOf(categories, r.category_id),
     amount: r.amount_cents,
     ...(r.upload_id ? { source: 'upload' as const } : {}),
+    ...(r.source === 'bank' ? { bank: true } : {}),
   };
 }
 

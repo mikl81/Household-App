@@ -4,8 +4,10 @@ import datetime as dt
 from zoneinfo import ZoneInfo
 
 import pytest
+from sqlalchemy import update
 
-from app.core.db import engine
+from app.core.db import SessionLocal, engine
+from app.modules.budget.models import Transaction
 from app.modules.google_calendar import sorting
 from .test_google_calendar import YEAR, all_day, edit, fake, items, start, sync, weekly  # noqa: F401
 from .test_import import _kept, _preview, _txs
@@ -53,6 +55,17 @@ async def test_tick_adds_and_untick_removes(owner):
     got = await patch(owner, p, done=False)
     assert (got["done"], got["transaction_id"], got["made_transaction"]) == (False, None, False)
     assert await _txs(owner) == []
+
+
+@pytest.mark.parametrize("change", [{"done": False}, {"type": "event"}])
+async def test_untick_keeps_what_the_bank_reported(owner, change):
+    p = await patch(owner, await pay(owner), done=True)
+    async with SessionLocal() as db:
+        await db.execute(update(Transaction).values(source="bank"))
+        await db.commit()
+    got = await patch(owner, p, **change)
+    assert (got["done"], got["transaction_id"], got["made_transaction"]) == (False, None, False)
+    assert [t["id"] for t in await _txs(owner)] == [p["transaction_id"]]
 
 
 async def test_needs_an_amount(owner):

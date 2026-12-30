@@ -49,7 +49,7 @@ const covers = (rows: RemoteItem[], id: string, later: boolean) => {
 const withItems = (d: Data, rows: RemoteItem[]): Data => {
   const saved = new Map(rows.map((r) => [r.id, r]));
   const removed = new Set(d.items.filter((r) => r.made_transaction && saved.get(r.id)?.transaction_id === null).map((r) => r.transaction_id));
-  return { ...d, items: d.items.map((r) => saved.get(r.id) ?? r), transactions: d.transactions.filter((t) => !removed.has(t.id)) };
+  return { ...d, items: d.items.map((r) => saved.get(r.id) ?? r), transactions: d.transactions.filter((t) => t.source === 'bank' || !removed.has(t.id)) };
 };
 /** The income that pointed at a transaction which is gone, or isn't income any more. */
 const letGo = (d: Data, id: string): Data => ({

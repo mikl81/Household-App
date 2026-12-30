@@ -51,6 +51,8 @@ export interface Transaction {
   /** Cents: negative is spending. Positive is income, or a refund when the category is a budget one. */
   amount: number;
   source?: 'upload';
+  /** A bank reported it, so it stays when its income is unticked. */
+  bank?: boolean;
 }
 
 /** Each category's monthly amount, in cents, for one month. */

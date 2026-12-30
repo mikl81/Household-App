@@ -17,8 +17,10 @@ export function useSetDone() {
       const title = `${it.title}: ${done ? '' : 'not '}received`;
       if (!done) {
         const tx = transactions.find((t) => t.id === it.transaction);
-        const back = tx && { amount: tx.amount, date: tx.date > today ? undefined : tx.date, transaction: it.madeTransaction ? undefined : tx.id, separate: true };
-        const body = it.madeTransaction ? 'Taken back out of the Budget.' : tx ? 'Its income stays in the Budget, as it was there before.' : 'It is expected again.';
+        const goes = it.madeTransaction && !tx?.bank;
+        const back = tx && { amount: tx.amount, date: tx.date > today ? undefined : tx.date, transaction: goes ? undefined : tx.id, separate: true };
+        const stays = tx?.bank ? 'the bank reported it' : 'it was there before';
+        const body = goes ? 'Taken back out of the Budget.' : tx ? `Its income stays in the Budget, as ${stays}.` : 'It is expected again.';
         if (await setDone(it.id, false)) toast({ type: 'income', title, body, undo: back ? () => receive(it.id, back) : undefined });
         return;
       }

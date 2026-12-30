@@ -3,16 +3,16 @@
 A sixth kind of item with the amount expected, and a link to the transaction it became once received.
 Paychecks already imported from Google are sorted again at the worker's next round.
 
-Revision ID: 0007
-Revises: 0006
+Revision ID: 0008
+Revises: 0007
 Create Date: 2026-12-25
 """
 
 from alembic import op
 import sqlalchemy as sa
 
-revision = '0007'
-down_revision = '0006'
+revision = '0008'
+down_revision = '0007'
 branch_labels = None
 depends_on = None
 
