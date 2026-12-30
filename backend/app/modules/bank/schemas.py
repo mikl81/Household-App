@@ -4,7 +4,7 @@ from typing import Literal
 
 from pydantic import BaseModel, ConfigDict, Field
 
-from app.modules.budget.schemas import TransactionOut
+from app.modules.budget.schemas import TransactionIn, TransactionOut
 
 
 class AccountOut(BaseModel):
@@ -103,3 +103,8 @@ class FiledOut(BaseModel):
     review: ReviewOut
     transaction: TransactionOut | None = Field(default=None, description="The budget row it added or changed")
     removed: uuid.UUID | None = Field(default=None, description="The budget row that undoing removed")
+
+
+class RestoredIn(BaseModel):
+    was: uuid.UUID = Field(description="The id the row had")
+    transaction: TransactionIn

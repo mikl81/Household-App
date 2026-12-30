@@ -49,7 +49,7 @@ times a day and the sync cursor catches up after the PC sleeps.
   takes the bank's amount.
 - **Aside:** Plaid's `TRANSFER_IN_ACCOUNT_TRANSFER`, `TRANSFER_IN_SAVINGS`,
   `TRANSFER_IN_INVESTMENT_AND_RETIREMENT_FUNDS` and their `TRANSFER_OUT_` twins; and
-  `LOAN_PAYMENTS_CREDIT_CARD_PAYMENT` only when the household has a credit account connected. Payment apps, cash
+  `LOAN_PAYMENTS_CREDIT_CARD_PAYMENT` only when the same payment also arrived on a connected credit account. Payment apps, cash
   withdrawals, wires and deposits go to review: they can be real spending or income. Anything aside can be moved back.
 - **Familiar:** the last two transactions added from this merchant in the same direction have the same category now.
   Editing a category in the table therefore teaches it. Payment apps, cash and other transfers never file themselves.

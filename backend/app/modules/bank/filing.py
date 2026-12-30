@@ -14,7 +14,7 @@ from app.modules.budget.models import Transaction
 from app.modules.budget.schemas import TransactionIn
 
 from . import repository
-from .models import BankConnection, BankState, BankTransaction
+from .models import BankState, BankTransaction
 
 DAYS = dt.timedelta(days=budget.PAY_DAYS)  # a card payment can reach the bank days after the purchase
 CURRENCY = "USD"  # the budget has only one
@@ -38,12 +38,15 @@ class Filing:
     is_income: bool
 
 
-def is_own_transfer(category: str, has_credit_account: bool) -> bool:
+CARD_PAYMENT = "LOAN_PAYMENTS_CREDIT_CARD_PAYMENT"
+
+
+def is_own_transfer(category: str, card_is_ours: bool) -> bool:
     """Money moved between the household's own accounts, which is neither spent nor earned.
 
-    A card payment is one only if the card's purchases come in as well.
+    A card payment is one only if that card's purchases come in as well.
     """
-    return category in OWN_TRANSFERS or (category == "LOAN_PAYMENTS_CREDIT_CARD_PAYMENT" and has_credit_account)
+    return category in OWN_TRANSFERS or (category == CARD_PAYMENT and card_is_ours)
 
 
 def _could_be(row: BankTransaction, tx: Transaction) -> bool:
@@ -101,11 +104,13 @@ async def _history(db: AsyncSession, household_id: uuid.UUID, rows: list[BankTra
         .join(Transaction, Transaction.id == BankTransaction.transaction_id)
         .where(
             BankTransaction.household_id == household_id, BankTransaction.state == BankState.added,
-            BankTransaction.merchant_key.in_({r.merchant_key for r in rows}),
+            BankTransaction.merchant_key.in_({r.merchant_key for r in rows} - {""}),  # nameless ones have nothing in common
         )
         .order_by(BankTransaction.date.desc(), BankTransaction.created_at.desc())
     )
     for key, cents, category_id, is_income in await db.execute(q):
+        if is_income and cents <= 0:
+            continue  # someone's correction of one purchase, and no reason to count the next as income
         if len(last := found[key, cents > 0]) < 2:
             last.append(Filing(category_id, is_income))
     return found
@@ -142,7 +147,7 @@ async def add(db: AsyncSession, row: BankTransaction, filing: Filing, actor_memb
     [tx] = await budget.add_transactions(db, row.household_id, [body], actor_member_id)
     tx.source = "bank"
     row.state, row.transaction_id, row.created_row = BankState.added, tx.id, True
-    row.saved = _now(tx)
+    row.saved = {**_now(tx), "row": str(tx.id)}
     return tx
 
 
@@ -151,7 +156,17 @@ async def link(db: AsyncSession, row: BankTransaction, tx: Transaction) -> None:
     before = {"amount_cents": tx.amount_cents, "source": tx.source, "pay": await budget.confirm_pay(db, row.household_id, tx.id)}
     tx.source, tx.amount_cents = "bank", row.amount_cents
     row.state, row.transaction_id, row.created_row = BankState.added, tx.id, False
-    row.saved = {"amount_cents": tx.amount_cents, "before": before}
+    row.saved = {"amount_cents": tx.amount_cents, "before": before, "row": str(tx.id)}
+
+
+async def _unlink(db: AsyncSession, row: BankTransaction, tx: Transaction) -> None:
+    """Undoes link() in the budget row."""
+    before = row.saved["before"]
+    if tx.amount_cents == row.saved["amount_cents"]:
+        tx.amount_cents = before["amount_cents"]
+    tx.source = before["source"]
+    if before["pay"]:
+        await budget.unconfirm_pay(db, row.household_id, uuid.UUID(before["pay"]), tx.id)
 
 
 async def undo(db: AsyncSession, row: BankTransaction) -> tuple[Transaction | None, uuid.UUID | None]:
@@ -162,34 +177,54 @@ async def undo(db: AsyncSession, row: BankTransaction) -> tuple[Transaction | No
         await db.delete(tx)
         removed, tx = tx.id, None
     elif tx is not None:
-        before = row.saved["before"]
-        if tx.amount_cents == row.saved["amount_cents"]:
-            tx.amount_cents = before["amount_cents"]
-        tx.source = before["source"]
-        if before["pay"]:
-            await budget.unconfirm_pay(db, row.household_id, uuid.UUID(before["pay"]), tx.id)
+        await _unlink(db, row, tx)
     row.state, row.transaction_id, row.created_row, row.saved = BankState.review, None, False, None
     await db.flush()
     return tx, removed
 
 
-async def file_new(db: AsyncSession, connection: BankConnection, rows: list[BankTransaction]) -> None:
+async def _card_payments(db: AsyncSession, household_id: uuid.UUID, rows: list[BankTransaction]) -> set[uuid.UUID]:
+    """Payments that arrived on one of the household's own cards, on both sides. `rows` are the new ones.
+
+    A payment to a card that isn't connected has no other side here, and is the only sign of what was spent on it.
+    """
+    credit = {a["id"] for c in await repository.every_connection(db, household_id) for a in c.accounts if a["type"] == "credit"}
+    all_rows = await repository.card_payments(db, household_id, CARD_PAYMENT, min(r.date for r in rows) - 2 * DAYS)
+    got = [r for r in all_rows if r.account_id in credit and r.amount_cents > 0]
+    paid = [r for r in all_rows if r.account_id not in credit and r.amount_cents < 0]
+    pairs = [(p, g) for p in paid for g in got if p.amount_cents == -g.amount_cents and abs(p.date - g.date) <= DAYS]
+    # Ones set aside before keep their other side, so an equal payment to another card doesn't take it.
+    pairs.sort(key=lambda x: (x[0].state is not BankState.aside, abs(x[0].date - x[1].date), x[0].date, str(x[0].id), str(x[1].id)))
+    new = {r.id for r in rows}
+    ours, used = {g.id for g in got if g.id in new}, set()
+    for p, g in pairs:
+        if p.id in used or g.id in used:
+            continue
+        used |= {p.id, g.id}
+        # Nothing new about a pair means a person moved it back.
+        if new & {p.id, g.id}:
+            ours.add(p.id)
+    return ours
+
+
+async def file_new(db: AsyncSession, household_id: uuid.UUID, rows: list[BankTransaction]) -> None:
     """Sort what just became final at the bank. Whatever isn't certain stays for a person. Caller holds the lock and commits."""
     rows = [r for r in rows if r.currency == CURRENCY]
     if not rows:
         return
-    household_id = connection.household_id
-    accounts = [a for c in await repository.every_connection(db, household_id) for a in c.accounts]
-    has_credit = any(a["type"] == "credit" for a in accounts)
     # Together with what waits already, so that one typed row isn't offered to two of them.
     waiting = await repository.transactions_in(db, household_id, BankState.review)
     could_be = await matches(db, household_id, waiting)
     history = await _history(db, household_id, rows)
+    ours = await _card_payments(db, household_id, rows)
+    # The other side of a card payment can come in days later, so the ones already waiting count too.
+    new = {r.id for r in rows}
+    rows += [r for r in waiting if r.id in ours and r.id not in new]
     for row in sorted(rows, key=lambda r: r.date):
         last = history[row.merchant_key, row.amount_cents > 0]
         if row.id in could_be:
             continue
-        if is_own_transfer(row.category, has_credit):
+        if is_own_transfer(row.category, row.id in ours):
             row.state = BankState.aside
         # A payment app or cash can be for anything, however the last two were filed.
         elif len(last) == 2 and last[0] == last[1] and row.amount_cents and not row.category.startswith("TRANSFER_"):
@@ -226,8 +261,10 @@ async def correct(db: AsyncSession, row: BankTransaction) -> None:
 
 
 async def withdraw(db: AsyncSession, row: BankTransaction) -> None:
-    """Forget a bank transaction, with its budget row if the bank link made that and nobody changed it."""
+    """Forget a bank transaction and what it did to the budget: a row the bank link made goes, unless someone changed it."""
     tx = await _row_of(db, row)
-    if tx is not None and row.created_row and _now(tx) == row.saved:
+    if tx is not None and not row.created_row:
+        await _unlink(db, row, tx)
+    elif tx is not None and _now(tx).items() <= row.saved.items():
         await db.delete(tx)
     await db.delete(row)

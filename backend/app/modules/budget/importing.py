@@ -155,9 +155,14 @@ async def preview(db: AsyncSession, caller: Caller, data: bytes) -> ImportPrevie
             taken[key] -= 1
         else:
             free.append(t)
-    for n, t in enumerate(found.transactions):
-        if not repeats[n] and (fits := _bank_rows_for(free, t.date, t.description, t.amount_cents)):
-            free.remove(fits[0])
+    # The nearest days find each other first, so a line can't take the row of one that fits better.
+    pairs = [
+        (abs((row.date - t.date).days), n, row) for n, t in enumerate(found.transactions) if not repeats[n]
+        for row in _bank_rows_for(free, t.date, t.description, t.amount_cents)
+    ]
+    for _, n, row in sorted(pairs, key=lambda p: p[:2]):
+        if not repeats[n] and row in free:
+            free.remove(row)
             repeats[n] = True
     # A paycheck that was ticked as received accounts for one row too, unless a row above was the same in every way.
     ticked = await _ticked(db, caller.household_id, (t.date for t in found.transactions))

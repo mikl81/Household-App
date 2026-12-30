@@ -10,9 +10,10 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core.db import get_db
 from app.core.deps import Caller, require_member
+from app.modules.budget.schemas import TransactionOut
 
 from . import service
-from .schemas import AccountIn, ConnectIn, FiledOut, FileIn, LinkIn, LinkOut, ReviewOut, StatusOut
+from .schemas import AccountIn, ConnectIn, FiledOut, FileIn, LinkIn, LinkOut, RestoredIn, ReviewOut, StatusOut
 
 router = APIRouter(prefix="/api/h/{household_id}/bank", tags=["bank"])
 anyone = require_member()
@@ -73,3 +74,9 @@ async def review(caller: Caller = Depends(anyone), db: AsyncSession = Depends(ge
 async def file(row_id: uuid.UUID, body: FileIn, caller: Caller = Depends(anyone), db: AsyncSession = Depends(get_db)):
     """409 when someone else, or the hourly check, got to it first."""
     return await service.file(db, caller, row_id, body)
+
+
+@router.post("/restored", response_model=TransactionOut, status_code=201)
+async def restore_row(body: RestoredIn, caller: Caller = Depends(anyone), db: AsyncSession = Depends(get_db)):
+    """Undo deleting a budget row that a bank reported."""
+    return await service.restore_row(db, caller, body)

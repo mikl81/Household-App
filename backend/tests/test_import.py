@@ -261,3 +261,9 @@ async def test_saving_after_the_bank_added_one_is_refused(owner):
     p = await _preview(owner, TX_HEAD + "2025-12-20,Food run,Spending,Groceries,42.50\n")
     await _from_bank(owner, (22, "SAFEWAY #1234", -4250))
     assert (await owner.post("h/budget/import", json=_kept(p))).status_code == 409
+
+
+async def test_the_nearest_line_gets_the_bank_row(owner):
+    await _from_bank(owner, (22, "STARBUCKS", -500))
+    p = await _preview(owner, TX_HEAD + "2025-12-18,Coffee,Spending,Groceries,5\n2025-12-22,Latte,Spending,Groceries,5\n")
+    assert [t["already"] for t in p["transactions"]] == [False, True]

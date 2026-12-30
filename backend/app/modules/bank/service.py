@@ -16,12 +16,15 @@ from app.core.db import utcnow
 from app.core.deps import Caller
 from app.core.models import Household, Member
 from app.core.security import decrypt, encrypt
+from app.modules.budget import service as budget
+from app.modules.budget.models import Transaction
 from app.modules.budget.schemas import TransactionOut
 
 from . import client, filing, repository
 from .models import BankConnection, BankState, BankTransaction
 from .schemas import (
-    AccountIn, AccountOut, BankRowOut, ConnectionOut, ConnectIn, FiledOut, FileIn, FilingOut, MatchOut, ReviewOut, StatusOut,
+    AccountIn, AccountOut, BankRowOut, ConnectionOut, ConnectIn, FiledOut, FileIn, FilingOut, MatchOut, RestoredIn, ReviewOut,
+    StatusOut,
 )
 
 log = logging.getLogger(__name__)
@@ -190,7 +193,8 @@ async def _accounts(db: AsyncSession, connection: BankConnection, found: list[di
         return a["type"], a["subtype"], a["mask"], a["name"].strip().lower()
 
     others = [a for other in await repository.same_bank(db, connection) for a in other.accounts if not a["shared"]]
-    alike = {same(a): a["id"] for a in others if a["mask"]}
+    # One that a person called an account of its own isn't this one under the same name.
+    alike = {same(a): a["id"] for a in others if a["mask"] and not a.get("chosen")}
     before = {a["id"]: a for a in connection.accounts}
     accounts = []
     for raw in found:
@@ -219,15 +223,16 @@ async def set_account(db: AsyncSession, caller: Caller, connection_id: uuid.UUID
     if body.account_id not in {a["id"] for a in connection.accounts}:
         raise _bad(status.HTTP_404_NOT_FOUND, "Account not found")
     if body.same_as is not None:
-        others = [a for other in await repository.same_bank(db, connection) for a in other.accounts if not a["shared"]]
-        if body.same_as not in {a["id"] for a in others}:
+        starts = {a["id"]: o.start_date for o in await repository.same_bank(db, connection) for a in o.accounts if not a["shared"]}
+        if body.same_as not in starts:
             raise _bad(422, "That account isn't brought in by another connection. Look at the list again")
     was = next(a for a in connection.accounts if a["id"] == body.account_id)
     said = {"shared": body.same_as is not None, "same_as": body.same_as, "chosen": True}
     connection.accounts = [{**a, **said} if a is was else a for a in connection.accounts]
     if body.same_as is not None:
         for row in await repository.account_transactions(db, connection, body.account_id):
-            await filing.withdraw(db, row)
+            if row.date >= starts[body.same_as]:  # the other one never reads what came before it started
+                await filing.withdraw(db, row)
     elif was["shared"]:
         connection.cursor = None  # it was left out so far, so the next check reads everything again
     await db.commit()
@@ -237,9 +242,12 @@ async def apply(db: AsyncSession, connection: BankConnection, result: client.Syn
     """Bring the stored transactions in step with what Plaid reported. The caller holds the lock and commits."""
     was_shared = {a["id"] for a in connection.accounts if a["shared"]}
     connection.accounts = await _accounts(db, connection, result.accounts) if result.accounts else connection.accounts
-    shared = {a["id"] for a in connection.accounts if a["shared"]}
+    # Shared accounts, and from which day the other connection brings them in.
+    starts = {a["id"]: o.start_date for o in await repository.same_bank(db, connection) for a in o.accounts}
+    shared = {a["id"]: starts.get(a["same_as"], dt.date.min) for a in connection.accounts if a["shared"]}
+    everything = connection.cursor is None
     # An account this one now brings in was left out so far, so the next check reads everything again.
-    connection.cursor = None if was_shared - shared else result.cursor
+    connection.cursor = None if was_shared - shared.keys() else result.cursor
     changed = {t["transaction_id"]: t for t in [*result.added, *result.modified]}
     have = await repository.transactions_by_plaid_id(
         db, connection.household_id, connection.id, [*changed, *result.removed]
@@ -248,12 +256,20 @@ async def apply(db: AsyncSession, connection: BankConnection, result: client.Syn
     for plaid_id in result.removed:
         if (row := have.pop(plaid_id, None)) is not None:
             await filing.withdraw(db, row)
+    if everything and changed:
+        # Read from the start, Plaid lists only what is there now. What it withdrew before that isn't mentioned.
+        oldest = min(_fields(t)["date"] for t in changed.values())
+        for row in await repository.connection_transactions(db, connection):
+            if row.plaid_id not in changed and row.date >= oldest:
+                await filing.withdraw(db, row)
     posted = []
     for plaid_id, raw in changed.items():
         fields, pending = _fields(raw), bool(raw.get("pending"))
         row = have.get(plaid_id)
         if row is None:
-            if plaid_id in result.removed or fields["account_id"] in shared or fields["date"] < connection.start_date:
+            if plaid_id in result.removed or fields["date"] < connection.start_date or (
+                fields["account_id"] in shared and fields["date"] >= shared[fields["account_id"]]
+            ):
                 continue
             row = BankTransaction(
                 household_id=connection.household_id, connection_id=connection.id, plaid_id=plaid_id, state=BankState.pending
@@ -267,7 +283,7 @@ async def apply(db: AsyncSession, connection: BankConnection, result: client.Syn
         elif row.state is BankState.added:
             await filing.correct(db, row)
     await db.flush()
-    await filing.file_new(db, connection, posted)
+    await filing.file_new(db, connection.household_id, posted)
 
 
 async def sync_connection(db: AsyncSession, connection_id: uuid.UUID, seconds: float = SLOW_SECONDS) -> bool:
@@ -361,6 +377,18 @@ async def review(db: AsyncSession, household_id: uuid.UUID) -> ReviewOut:
         pending=[out(r) for r in rows if r.state is BankState.pending],
         aside=[out(r) for r in rows if r.state is BankState.aside and r.date >= since],
     )
+
+
+async def restore_row(db: AsyncSession, caller: Caller, body: RestoredIn) -> Transaction:
+    """Put back a budget row that was deleted, still tied to its bank transaction."""
+    await _lock(db, caller.household_id)
+    [tx] = await budget.add_transactions(db, caller.household_id, [body.transaction], caller.member_id)
+    tx.source = "bank"
+    for row in await repository.deleted_rows(db, caller.household_id):
+        if row.saved and row.saved.get("row") == str(body.was):
+            row.transaction_id, row.saved = tx.id, {**row.saved, "row": str(tx.id)}
+    await db.commit()
+    return tx
 
 
 async def file(db: AsyncSession, caller: Caller, row_id: uuid.UUID, body: FileIn) -> FiledOut:

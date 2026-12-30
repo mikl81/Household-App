@@ -279,10 +279,14 @@ function useHouseholdStore() {
           return (d) => ({ ...d, transactions: [...d.transactions, ...rows] });
         }),
       /** Puts back a deleted transaction, and the paycheck that had it points at it again. */
-      restoreTransaction: ({ id: _id, ...t }: Transaction, pay?: Item) =>
+      restoreTransaction: ({ id: was, ...t }: Transaction, pay?: Item) =>
         save(async () => {
           const link = pay && { pay_for: pay.id, made_for_pay: !!pay.madeTransaction };
-          const [row] = await api<RemoteTransaction[]>('POST', `${base}/budget/transactions`, [{ ...fromTransaction(t, categoryId), ...link }]);
+          const body = { ...fromTransaction(t, categoryId), ...link };
+          // One from a bank is tied to what the bank reported, and stays that way.
+          const row = t.bank
+            ? await api<RemoteTransaction>('POST', `${base}/bank/restored`, { was, transaction: body })
+            : (await api<RemoteTransaction[]>('POST', `${base}/budget/transactions`, [body]))[0];
           return (d) => ({
             ...d,
             transactions: [...d.transactions, row],

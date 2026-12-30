@@ -281,6 +281,74 @@ async def test_withdrawn_transaction(owner, bank):
     assert sorted(t["description"] for t in await budget(owner)) == ["Edited", "Linked"]
 
 
+async def test_a_withdrawn_match_puts_the_paycheck_back(owner, bank):
+    body = {"type": "income", "date": day(1), "title": "Pay", "amount_cents": 250000}
+    item = (await owner.post("h/calendar/items", json=body)).json()[0]["id"]
+    await owner.patch(f"h/calendar/items/{item}", json={"done": True})
+    before = await budget(owner)
+    await arrive(bank, tx("pay", -2487.13))
+    [row] = (await review(owner))["waiting"]
+    await file(owner, row, "link", transaction_id=row["match"]["id"])
+    await arrive(bank, tx("pay", -2487.13), kind="removed")
+    assert await budget(owner) == before
+    await owner.patch(f"h/calendar/items/{item}", json={"done": False})
+    assert await budget(owner) == []
+
+
+async def test_a_purchase_is_never_filed_as_income(owner, bank):
+    food = await cat(owner)
+    await arrive(bank, groceries("t1", 1, 20), groceries("t2", 2, 10))
+    for row in (await review(owner))["waiting"]:
+        await file(owner, row, "add", category_id=food)
+    for t in await budget(owner):
+        r = await owner.patch(f"h/budget/transactions/{t['id']}", json={"is_income": True, "category_id": None})
+        assert r.status_code == 200
+    await arrive(bank, groceries("t3", 3))
+    [row] = (await review(owner))["waiting"]
+    assert row["suggestion"] is None
+
+
+async def test_nameless_transactions_always_ask(owner, bank):
+    food = await cat(owner)
+    await arrive(bank, tx("t1", 1, day(20), name=""), tx("t2", 2, day(10), name=""))
+    for row in (await review(owner))["waiting"]:
+        await file(owner, row, "add", category_id=food)
+    await arrive(bank, tx("t3", 3, name=""))
+    [row] = (await review(owner))["waiting"]
+    assert row["description"] == "Bank transaction" and row["suggestion"] is None
+
+
+CARD = {**CHECKING, "account_id": "v1", "name": "Visa", "mask": "4444", "type": "credit", "subtype": "credit card"}
+PAID = {"personal_finance_category": {"detailed": "LOAN_PAYMENTS_CREDIT_CARD_PAYMENT"}}
+
+
+async def test_paying_a_card_that_is_not_connected_asks(owner, bank):
+    bank.accounts["access-1"] = [CHECKING, CARD]
+    await arrive(bank, tx("visa", 300, day(3), **PAID), tx("amex", 900, day(3), **PAID))
+    assert len((await review(owner))["waiting"]) == 2  # the Visa's side hasn't come in yet
+    await arrive(bank, tx("got", -300, account_id="v1", **PAID))
+    seen = await review(owner)
+    assert [r["description"] for r in seen["waiting"]] == ["NAME amex"] and len(seen["aside"]) == 2
+    # That side is used up, so an equal payment to another card still asks.
+    await arrive(bank, tx("amex2", 300, day(1), **PAID))
+    assert len((await review(owner))["waiting"]) == 2
+
+
+async def test_undoing_a_delete_keeps_the_tie_to_the_bank(owner, bank):
+    food = await cat(owner)
+    await arrive(bank, groceries("t1"))
+    [row] = (await review(owner))["waiting"]
+    old = (await file(owner, row, "add", category_id=food))["transaction"]
+    await owner.delete(f"h/budget/transactions/{old['id']}")
+    body = {k: old[k] for k in ("date", "description", "category_id", "is_income", "amount_cents")}
+    r = await owner.post("h/bank/restored", json={"was": old["id"], "transaction": body})
+    assert r.status_code == 201 and r.json()["source"] == "bank"
+    await arrive(bank, groceries("t1", 43), kind="modified")
+    assert [t["amount_cents"] for t in await budget(owner)] == [-4300]
+    await arrive(bank, groceries("t2", 43))
+    assert (await review(owner))["waiting"][0]["match"] is None
+
+
 async def test_other_currency_only_waits(owner, bank):
     food = await cat(owner)
     await typed(owner, -4250, 1, food)
@@ -387,6 +455,54 @@ async def test_a_wrong_guess_can_be_corrected(owner, danny, bank):
     await sync_banks({})
     await sync_banks({})
     assert len((await review(owner))["waiting"]) == 2
+
+
+async def test_correcting_a_wrong_guess_keeps_both_accounts_coming(owner, danny, bank):
+    await connect(danny)
+    bank.accounts["access-2"] = [{**CHECKING, "account_id": "b1"}]
+    await sync_banks({})
+    await say(danny, None)
+    for n in (1, 2):
+        await arrive(bank, groceries(f"a{n}", n))
+        await arrive(bank, groceries(f"b{n}", n + 10, account_id="b1"), token="access-2")
+    assert len((await review(owner))["waiting"]) == 4
+
+
+async def test_history_the_other_connection_never_reads_stays(owner, danny, fake):
+    """The other one started later, so what came before is only here."""
+    food = await cat(owner)
+    await connect(danny)
+    fake.add(groceries("old", 9, 30), groceries("new", 5, 0))
+    await sync_banks({})
+    for row in (await review(owner))["waiting"]:
+        await file(owner, row, "add", category_id=food)
+    await connect(owner, start="today")
+    fake.accounts["access-2"] = [{**CHECKING, "account_id": "b1", "name": "Joint"}]
+    fake.add(groceries("same", 5, 0, account_id="b1"), token="access-2")
+    await sync_banks({})
+    await say(danny, "b1", account="a1")
+    assert [t["amount_cents"] for t in await budget(owner)] == [-900, -500]  # and the 5.00 only once
+
+
+async def test_a_shared_account_still_brings_what_came_before_the_other(owner, danny, fake):
+    await connect(owner, start="today")
+    await sync_banks({})
+    await connect(danny)
+    fake.accounts["access-2"] = [{**CHECKING, "account_id": "b1"}]
+    fake.add(groceries("old", 9, 30, account_id="b1"), groceries("same", 5, 0, account_id="b1"), token="access-2")
+    await sync_banks({})
+    assert [r["amount_cents"] for r in (await review(owner))["waiting"]] == [-900]
+
+
+async def test_reading_everything_again_drops_what_the_bank_withdrew(owner, danny, twice):
+    twice.accounts["access-2"].append({**CHECKING, "account_id": "b2", "mask": "9999", "type": "credit"})
+    await arrive(twice, tx("p1", 60, account_id="b2", pending=True), token="access-2")
+    await say(danny, "a1")
+    await say(danny, None)
+    twice.log["access-2"] = [("added", tx("p2", 60, account_id="b2"))]
+    await sync_banks({})
+    seen = await review(owner)
+    assert seen["pending"] == [] and [r["description"] for r in seen["waiting"]] == ["NAME p2"]
 
 
 async def test_only_a_real_other_account_at_the_same_bank(owner, danny, twice):
