@@ -24,10 +24,10 @@ export function useSetDone() {
       }
       const amount = how?.amount ?? it.amount;
       const { same, close } = payFound(it, amount, items, transactions, today);
+      const there = how?.transaction ? transactions.find((t) => t.id === how.transaction) : same;
       // Without an amount, or with one that may be there already, the pop-up asks first.
-      if (amount == null || (close && !how?.transaction && !how?.separate)) return setDialog({ kind: 'item', id: it.id });
-      const there = same ?? transactions.find((t) => t.id === how?.transaction);
-      const body = there ? `${money2(there.amount)} was already in the Budget, so nothing was added.` : `${money2(amount)} added to the Budget as income.`;
+      if (!there && (amount == null || (close && !how?.separate))) return setDialog({ kind: 'item', id: it.id });
+      const body = there ? `${money2(there.amount)} was already in the Budget, so nothing was added.` : `${money2(amount!)} added to the Budget as income.`;
       if (await receive(it.id, how)) toast({ type: 'income', title, body, undo: () => setDone(it.id, false) });
     },
     [items, transactions, today, setDone, receive, toast, setDialog],

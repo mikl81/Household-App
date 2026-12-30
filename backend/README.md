@@ -114,9 +114,10 @@ A paycheck is an item of type `income`. The budget only ever counts transactions
 - Ticking it (`PATCH calendar/items/{id}` with `done`, and `received` for what arrived) looks for income in the budget of the same
   amount within 5 days that no other paycheck has. If there is one it is used; otherwise a transaction is added, dated on the
   item's day or today, whichever is first (`receive` in `budget/service.py`).
-- Income within 5% could also be someone else's pay, so the answer is 409 until the person says: `received.transaction_id` or
+- Income within 5%, or for pay ticked early income from well before its day, could also be someone else's pay, so the answer is 409 until the person says: `received.transaction_id` or
   `received.separate`. The app works out the same thing beforehand (`payFound` in `selectors.ts`) and asks in the pop-up.
 - Unticking, or changing the kind, removes the transaction only if the tick added it. Deleting the item keeps it.
+  Putting back a deleted transaction (`pay_for`) links the two again.
 - Ticks in one household wait for each other, so two people can't add the same pay twice.
 - A statement reader should skip pay that is already ticked, as the spreadsheet import does (`ticked_income`).
 

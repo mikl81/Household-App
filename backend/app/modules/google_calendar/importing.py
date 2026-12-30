@@ -272,7 +272,7 @@ def _carry_on(item: Item, earlier: list[tuple[GoogleImport, Item | None]], known
 
 async def _drop(db: AsyncSession, link: GoogleImport, item: Item | None) -> None:
     """The entry is no longer wanted: delete its item, unless someone has made it their own."""
-    if item is not None and (item.source != SOURCE or _state(item) != link.saved):
+    if item is not None and (item.source != SOURCE or item.transaction_id is not None or _state(item) != link.saved):
         link.calendar_id = None
         return
     await db.delete(link)

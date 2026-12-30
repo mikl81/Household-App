@@ -28,7 +28,7 @@ export function BudgetPage() {
   const totalBudget = categories.reduce((a, c) => a + (budgets[c] ?? 0), 0);
   const totalSpent = categories.reduce((a, c) => a + spent[c], 0);
   const income = sums(transactions.filter((t) => t.date.startsWith(mk))).income;
-  const expected = past ? 0 : incomeToCome(items, transactions, mk, today).reduce((a, i) => a + (i.amount ?? 0), 0);
+  const expected = past ? 0 : incomeToCome(items, transactions, mk).reduce((a, i) => a + (i.amount ?? 0), 0);
   const top = [...categories].sort((a, b) => spent[b] - spent[a])[0];
   const left = totalBudget - totalSpent;
   // A past month is judged on what was spent; this month and later also owe their unpaid bills.

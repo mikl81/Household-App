@@ -30,6 +30,11 @@ async def patch(api, item, code=200, series=False, **changes):
     return r.json()[0] if code == 200 else r.json()["detail"]
 
 
+async def nearby(api) -> list[dict]:
+    """Items around today, also across New Year."""
+    return (await api.get("h/calendar/items", params={"start": day(-30), "end": day(30)})).json()
+
+
 async def add(api, date, cents=250000, **more) -> dict:
     r = await api.post("h/budget/transactions", json=[{"date": date, "description": "ACME PAYROLL", "is_income": True, "amount_cents": cents, **more}])
     assert r.status_code == 201, r.text
@@ -90,6 +95,22 @@ async def test_asks_when_the_amount_is_close(owner):
     assert (await patch(owner, other, done=True))["made_transaction"]
 
 
+async def test_ticking_early_doesnt_take_the_last_pay(owner):
+    old = await add(owner, day(-4))
+    p = await pay(owner, day(10))
+    assert "$2,500.00" in await patch(owner, p, 409, done=True)
+    assert (await patch(owner, p, done=True, received={"separate": True}))["made_transaction"]
+    await patch(owner, p, done=False)
+    assert (await patch(owner, p, done=True, received={"transaction_id": old["id"]}))["transaction_id"] == old["id"]
+
+
+async def test_ticking_again_with_something_else(owner):
+    p = await pay(owner)
+    await patch(owner, p, done=True, received={"amount_cents": 250000})
+    await patch(owner, p, done=True, received={"amount_cents": 250000})
+    assert "already marked as received, for $2,500.00" in await patch(owner, p, 409, done=True, received={"amount_cents": 240000})
+
+
 async def test_only_this_households_income(owner, new_household):
     other = await new_household("Other", "Sam")
     theirs = await add(other, day(0))
@@ -113,6 +134,20 @@ async def test_deleting_either_side(owner):
     assert a["transaction_id"] is b["transaction_id"] is None and a["done"]
     await patch(owner, a, done=False)
     await patch(owner, b, done=False)
+
+
+async def test_deleted_transaction_put_back(owner):
+    p = await pay(owner)
+    tx = (await patch(owner, p, done=True))["transaction_id"]
+    await owner.delete(f"h/budget/transactions/{tx}")
+    new = await add(owner, day(0), pay_for=p["id"], made_for_pay=True)
+    [i] = (await owner.get("h/calendar/items", params={"start": day(0), "end": day(0)})).json()
+    assert (i["transaction_id"], i["made_transaction"]) == (new["id"], True)
+    await patch(owner, p, done=False)
+    assert await _txs(owner) == []
+    await add(owner, day(0), pay_for=p["id"], made_for_pay=True)  # not received any more, so left alone
+    [i] = (await owner.get("h/calendar/items", params={"start": day(0), "end": day(0)})).json()
+    assert i["transaction_id"] is None
 
 
 async def test_changing_kind(owner):
@@ -195,16 +230,16 @@ async def test_paychecks_imported_before_income_existed(owner, fake, monkeypatch
     future = (TODAY + dt.timedelta(days=2)).isoformat()
     ends = (TODAY + dt.timedelta(days=3)).isoformat()
     await start(
-        owner, fake, all_day("Paycheck $2,500", f"{YEAR}-01-05", f"{YEAR}-01-06"), all_day("Paycheck $2,400", future, ends),
-        all_day("Paycheck", future, ends), all_day("Paycheck $10", f"{YEAR}-01-07", f"{YEAR}-01-08"),
+        owner, fake, all_day("Paycheck $2,500", day(-20), day(-19)), all_day("Paycheck $2,400", future, ends),
+        all_day("Paycheck", future, ends), all_day("Paycheck $10", day(-18), day(-17)),
     )
-    before = {i["title"]: i for i in await items(owner)}
+    before = {i["title"]: i for i in await nearby(owner)}
     assert [before[t]["type"] for t in ("Paycheck $2,500", "Paycheck $2,400", "Paycheck")] == ["bill", "bill", "event"]
     await edit(owner, before["Paycheck $10"], done=False)  # someone's own change keeps it as it was
     monkeypatch.setattr(sorting, "sort", old)
     await sync(owner)
     await sync(owner)
-    after = {i["title"]: i for i in await items(owner)}
+    after = {i["title"]: i for i in await nearby(owner)}
     assert {t: i["id"] for t, i in after.items()} == {t: i["id"] for t, i in before.items()}
     assert {t: (i["type"], i["amount_cents"], i["done"]) for t, i in after.items()} == {
         "Paycheck $2,500": ("income", 250000, True), "Paycheck $2,400": ("income", 240000, False),
@@ -217,17 +252,39 @@ async def test_amount_is_learned_and_a_received_one_stays(owner, fake):
     dates = [(TODAY + dt.timedelta(days=n)).isoformat() for n in (0, 1)]
     fake.events["family@group"] = []
     await start(owner, fake, *weekly("Paycheck", dates))
-    [a, b] = [i for i in await items(owner) if i["title"] == "Paycheck"] if dates[1][:4] == str(YEAR) else pytest.skip("year's end")
+    [a, b] = await nearby(owner)
     assert (a["type"], a["amount_cents"], a["time"]) == ("income", None, None)
     assert "Enter the amount" in await patch(owner, a, 422, done=True)
     await patch(owner, a, done=True, received={"amount_cents": 200000})
     await sync(owner)
-    [a, b] = await items(owner)
+    [a, b] = await nearby(owner)
     assert (a["amount_cents"], a["done"], b["amount_cents"], b["done"]) == (200000, True, 200000, False)
     # Gone from Google: the received one stays, the other goes.
     fake.events["family@group"] = []
     await sync(owner)
-    assert [i["id"] for i in await items(owner)] == [a["id"]]
+    assert [i["id"] for i in await nearby(owner)] == [a["id"]]
+
+
+async def test_retick_of_old_pay_survives_google(owner, fake):
+    # In the middle of last year, which is always imported and always past.
+    fake.events["family@group"] = []
+    await start(owner, fake, all_day("Paycheck $2,500", f"{YEAR - 1}-06-05", f"{YEAR - 1}-06-06"))
+    span = {"start": f"{YEAR - 1}-06-05", "end": f"{YEAR - 1}-06-05"}
+    [i] = (await owner.get("h/calendar/items", params=span)).json()
+    await edit(owner, i, done=False)
+    await edit(owner, i, done=True)
+    fake.events["family@group"] = []
+    await sync(owner)
+    [i] = (await owner.get("h/calendar/items", params=span)).json()
+    assert i["transaction_id"]
+
+
+async def test_linking_gives_the_amount(owner, fake):
+    tx = await add(owner, day(0), 251200)
+    await start(owner, fake, all_day("Paycheck", day(0), day(1)))
+    [i] = (await owner.get("h/calendar/items", params={"start": day(0), "end": day(0)})).json()
+    got = await patch(owner, i, done=True, received={"transaction_id": tx["id"]})
+    assert (got["amount_cents"], got["transaction_id"], got["made_transaction"]) == (251200, tx["id"], False)
 
 
 @pytest.mark.parametrize("title, kind", [

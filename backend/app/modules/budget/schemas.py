@@ -59,6 +59,9 @@ class TransactionIn(BaseModel):
     category_id: uuid.UUID | None = None
     is_income: bool = False
     amount_cents: int
+    # Sent when income is put back after deleting it: the paycheck it was for, and whether ticking that had added it.
+    pay_for: uuid.UUID | None = None
+    made_for_pay: bool = False
 
     @model_validator(mode="after")
     def income_or_category(self):

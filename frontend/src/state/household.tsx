@@ -250,7 +250,12 @@ function useHouseholdStore() {
             const { date } = rows[0];
             // The transaction may be new, and is dated on its day or today, whichever is first.
             const start = date < today ? date : today;
-            const found = await api<RemoteTransaction[]>('GET', `${base}/budget/transactions?start=${addDays(start, -5)}&end=${addDays(date, 5)}`);
+            const path = `${base}/budget/transactions?start=${addDays(start, -5)}&end=${addDays(date, 5)}`;
+            // The tick is saved by now, so not hearing back about the money is no reason to say otherwise.
+            const found = await api<RemoteTransaction[]>('GET', path).catch(() => {
+              void refresh();
+              return [];
+            });
             return (d) => {
               const have = new Set(d.transactions.map((t) => t.id));
               const more = found.filter((t) => !have.has(t.id) && d.years.includes(Number(t.date.slice(0, 4))));
@@ -264,6 +269,17 @@ function useHouseholdStore() {
         save(async () => {
           const rows = await api<RemoteTransaction[]>('POST', `${base}/budget/transactions`, transactions.map((t) => fromTransaction(t, categoryId)));
           return (d) => ({ ...d, transactions: [...d.transactions, ...rows] });
+        }),
+      /** Puts back a deleted transaction, and the paycheck that had it points at it again. */
+      restoreTransaction: ({ id: _id, ...t }: Transaction, pay?: Item) =>
+        save(async () => {
+          const link = pay && { pay_for: pay.id, made_for_pay: !!pay.madeTransaction };
+          const [row] = await api<RemoteTransaction[]>('POST', `${base}/budget/transactions`, [{ ...fromTransaction(t, categoryId), ...link }]);
+          return (d) => ({
+            ...d,
+            transactions: [...d.transactions, row],
+            items: pay ? edit(d.items, pay.id, { transaction_id: row.id, made_transaction: !!pay.madeTransaction }) : d.items,
+          });
         }),
       updateTransaction: (id: string, changes: Partial<Transaction>) => {
         const patch = fromTransaction(changes, categoryId);
@@ -354,7 +370,7 @@ function useHouseholdStore() {
         });
       },
     };
-  }, [base, save]);
+  }, [base, save, refresh, today]);
 
   const amounts = useMemo(() => new Map(data.transactions.map((t) => [t.id, t.amount_cents])), [data.transactions]);
   const shown = useMemo(

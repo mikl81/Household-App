@@ -87,14 +87,25 @@ async def _check(db: AsyncSession, caller: Caller, item: Item) -> None:
 async def _receive(db: AsyncSession, caller: Caller, item: Item, how: Received) -> None:
     """Income arrived: point it at its transaction, adding one unless the budget has it already."""
     amount = how.amount_cents or item.amount_cents
-    if amount is None:
+    if amount is None and how.transaction_id is None:
         raise _bad("Enter the amount that arrived")
-    item.transaction_id, item.made_transaction = await budget.receive(
+    tx, item.made_transaction = await budget.receive(
         db, caller, item.date, item.title, amount, how.transaction_id, how.separate
     )
+    item.transaction_id = tx.id
     if item.amount_cents is None:
-        item.amount_cents = amount
+        item.amount_cents = tx.amount_cents
     await db.flush()
+
+
+async def _check_same_pay(db: AsyncSession, caller: Caller, item: Item, how: Received) -> None:
+    """Ticked again, maybe because the first answer got lost. Saying something else arrived isn't ignored quietly."""
+    tx = await budget.find_transaction(db, caller, item.transaction_id) if item.transaction_id else None
+    if tx and (how.transaction_id not in (None, tx.id) or how.amount_cents not in (None, tx.amount_cents)):
+        raise HTTPException(
+            status.HTTP_409_CONFLICT,
+            f"{item.title} is already marked as received, for ${tx.amount_cents / 100:,.2f}. You can change that in the Budget.",
+        )
 
 
 async def _take_back(db: AsyncSession, caller: Caller, item: Item) -> None:
@@ -167,6 +178,8 @@ async def update(db: AsyncSession, caller: Caller, item_id: uuid.UUID, body: Ite
                 await _take_back(db, caller, t)
             elif t.type == ItemType.income and body.done and not was_received:
                 await _receive(db, caller, t, body.received or Received())
+            elif was_received and body.done and body.received:
+                await _check_same_pay(db, caller, t, body.received)
     await db.commit()
     return targets
 

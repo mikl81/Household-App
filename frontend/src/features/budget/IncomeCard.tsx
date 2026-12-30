@@ -1,5 +1,5 @@
 import { StatusPill, statusOf } from '../../components/Status';
-import { byDateTime, LATE_INCOME_DAYS, payFound } from '../../data/selectors';
+import { byDateTime, LATE_INCOME_DAYS, paidAlready } from '../../data/selectors';
 import { addDays, hm, shortDay } from '../../lib/dates';
 import { billMoney } from '../../lib/money';
 import { useHousehold } from '../../state/household';
@@ -16,6 +16,7 @@ export function IncomeCard() {
   const pay = items
     .filter((i) => i.type === 'income' && (!i.done || held.has(i.id)) && i.date >= addDays(today, -LATE_INCOME_DAYS))
     .sort(byDateTime);
+  const paid = paidAlready(items, transactions);
   const shown = [...pay.filter((i) => i.date < today), ...pay.filter((i) => i.date >= today).slice(0, AHEAD)];
 
   return (
@@ -33,7 +34,7 @@ export function IncomeCard() {
                 <b>{i.title}</b>
                 <strong>{billMoney(i.received ?? i.amount)}</strong>
                 <small>{[shortDay(i.date), i.who].filter(Boolean).join(' · ')}</small>
-                {!i.done && payFound(i, i.amount, items, transactions, today).same ? (
+                {paid.has(i.id) ? (
                   <StatusPill small status={{ tone: 'ok', glyph: 'check', text: 'Found in the Budget' }} />
                 ) : (i.done || i.date <= addDays(today, 1)) && <StatusPill small status={statusOf(i, today, hm(now))} />}
               </button>

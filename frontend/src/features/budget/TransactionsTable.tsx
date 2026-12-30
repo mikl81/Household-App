@@ -36,7 +36,7 @@ export function KindOptions({ categories }: { categories: Category[] }) {
 
 /** The month's transactions, newest first. Every cell is editable; text and amounts save on Enter or when you leave them. */
 export function TransactionsTable({ filter, setFilter }: { filter: Category | null; setFilter: (c: Category | null) => void }) {
-  const { transactions, categories, updateTransaction, deleteTransaction, addTransactions } = useHousehold();
+  const { items, transactions, categories, updateTransaction, deleteTransaction, restoreTransaction } = useHousehold();
   const { month, toast } = useUi();
   const [adding, setAdding] = useState(false);
   const [all, setAll] = useState(false);
@@ -46,9 +46,9 @@ export function TransactionsTable({ filter, setFilter }: { filter: Category | nu
   const rows = all ? list : list.slice(0, FIRST_ROWS);
 
   const remove = (t: Transaction) => {
+    const pay = items.find((i) => i.transaction === t.id);
     deleteTransaction(t.id);
-    const { id: _id, ...rest } = t;
-    toast({ type: 'bill', label: 'Budget', title: 'Transaction deleted', body: `${t.description} · ${money2(Math.abs(t.amount))}`, undo: () => addTransactions([rest]) });
+    toast({ type: 'bill', label: 'Budget', title: 'Transaction deleted', body: `${t.description} · ${money2(Math.abs(t.amount))}`, undo: () => restoreTransaction(t, pay) });
   };
   const redate = (t: Transaction, date: string) => {
     if (!date || date === t.date) return;

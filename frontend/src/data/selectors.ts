@@ -64,24 +64,51 @@ const PAY_CLOSE = 0.05;
 /** Income that hasn't been received stops being listed after this. */
 export const LATE_INCOME_DAYS = 30;
 
+const daysApart = (a: DayKey, b: DayKey) => Math.round(Math.abs(Date.parse(a) - Date.parse(b)) / 864e5);
+/** The income in the Budget that no paycheck has. */
+const freeIncome = (items: Item[], tx: Transaction[]) => {
+  const taken = new Set(items.map((i) => i.transaction));
+  return tx.filter((t) => t.category === INCOME && !taken.has(t.id));
+};
+
 /**
  * The income in the Budget that this paycheck is (same amount, around that day), or else one that
- * could be it because the amount is close. One already taken by another paycheck doesn't count.
+ * could be it because the amount is close, or because it came well before its day. One already
+ * taken by another paycheck doesn't count.
  */
 export function payFound(pay: Item, amount: number | undefined, items: Item[], tx: Transaction[], today: DayKey): { same?: Transaction; close?: Transaction } {
   if (amount == null || amount <= 0) return {};
   const from = addDays(pay.date < today ? pay.date : today, -PAY_DAYS);
   const to = addDays(pay.date, PAY_DAYS);
-  const taken = new Set(items.map((i) => i.transaction).filter(Boolean));
-  const away = (t: Transaction) => Math.abs(Date.parse(t.date) - Date.parse(pay.date));
-  const found = tx.filter((t) => t.category === INCOME && t.date >= from && t.date <= to && !taken.has(t.id)).sort((a, b) => away(a) - away(b));
-  const same = found.find((t) => t.amount === amount);
-  return same ? { same } : { close: found.find((t) => Math.abs(t.amount - amount) <= amount * PAY_CLOSE) };
+  const away = (t: Transaction) => daysApart(t.date, pay.date);
+  const found = freeIncome(items, tx).filter((t) => t.date >= from && t.date <= to).sort((a, b) => away(a) - away(b));
+  const equal = found.filter((t) => t.amount === amount);
+  if (equal.length && away(equal[0]) <= PAY_DAYS) return { same: equal[0] };
+  return { close: [...equal, ...found].find((t) => Math.abs(t.amount - amount) <= amount * PAY_CLOSE) };
+}
+
+/** The paychecks not ticked yet whose money is in the Budget. Each transaction stands for one of them, the closest. */
+export function paidAlready(items: Item[], tx: Transaction[]): Set<string> {
+  const free = freeIncome(items, tx);
+  const pairs = items
+    .filter((i) => i.type === 'income' && !i.done && i.amount != null)
+    .flatMap((i) => free.filter((t) => t.amount === i.amount && daysApart(t.date, i.date) <= PAY_DAYS).map((t) => ({ i, t, away: daysApart(t.date, i.date) })))
+    .sort((a, b) => a.away - b.away);
+  const used = new Set<string>();
+  const paid = new Set<string>();
+  for (const { i, t } of pairs) {
+    if (paid.has(i.id) || used.has(t.id)) continue;
+    paid.add(i.id);
+    used.add(t.id);
+  }
+  return paid;
 }
 
 /** Income in a month that hasn't been received, leaving out what the Budget already has. */
-export const incomeToCome = (items: Item[], tx: Transaction[], mk: string, today: DayKey) =>
-  items.filter((i) => i.type === 'income' && !i.done && i.date.startsWith(mk) && !payFound(i, i.amount, items, tx, today).same);
+export function incomeToCome(items: Item[], tx: Transaction[], mk: string) {
+  const paid = paidAlready(items, tx);
+  return items.filter((i) => i.type === 'income' && !i.done && i.date.startsWith(mk) && !paid.has(i.id));
+}
 
 export const EVERYONE = /^(everyone|all)$/i;
 /** The names in an item's Who: "Michael, Jordan" -> ["Michael", "Jordan"]. */
