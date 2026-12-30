@@ -1,13 +1,18 @@
 """Importing a budget and transactions from Excel or CSV."""
 import datetime as dt
 import io
+import uuid
 from zoneinfo import ZoneInfo
 
 import pytest
 from openpyxl import Workbook, load_workbook
 
+from sqlalchemy import update
+
 from app.core.config import get_settings
+from app.core.db import SessionLocal
 from app.modules.budget import spreadsheets
+from app.modules.budget.models import Transaction
 from app.modules.budget.spreadsheets import SheetError, read_cents, read_date, read_file, read_month
 
 TX_HEAD = "Date,Description,Type,Category,Amount\n"
@@ -211,3 +216,48 @@ async def test_other_households_are_out_of_reach(owner, new_household):
     r = await other.get(f"/api/h/{owner.hid}/budget/import/household-budget.xlsx")
     assert r.status_code == 404
     assert (await other.post(f"/api/h/{owner.hid}/budget/import", json={})).status_code == 404
+
+
+# --- rows a bank reported ---
+
+
+async def _from_bank(api, *rows):
+    """Budget rows as the bank link saves them: (day in December 2025, description, cents)."""
+    cat = await _cat(api, "Groceries")
+    body = [{"date": f"2025-12-{d}", "description": w, "category_id": cat, "amount_cents": c} for d, w, c in rows]
+    ids = [uuid.UUID(t["id"]) for t in (await api.post("h/budget/transactions", json=body)).json()]
+    async with SessionLocal() as db:
+        await db.execute(update(Transaction).where(Transaction.id.in_(ids)).values(source="bank"))
+        await db.commit()
+
+
+async def test_bank_rows_match_by_amount_and_nearby_date(owner):
+    await _from_bank(owner, (22, "SAFEWAY #1234", -4250))
+    p = await _preview(owner, TX_HEAD + "2025-12-20,Food run,Spending,Groceries,42.50\n2025-12-14,Food run,Spending,Groceries,42.50\n")
+    assert [t["already"] for t in p["transactions"]] == [True, False]
+
+
+async def test_a_bank_row_accounts_for_one_line(owner):
+    await _from_bank(owner, (22, "SAFEWAY #1234", -4250))
+    p = await _preview(owner, TX_HEAD + "2025-12-22,Food run,Spending,Groceries,42.50\n" * 2)
+    assert sorted(t["already"] for t in p["transactions"]) == [False, True]
+
+
+async def test_a_bank_row_found_by_its_own_words_is_used_up(owner):
+    await _from_bank(owner, (22, "Safeway", -4250))
+    p = await _preview(owner, TX_HEAD + "2025-12-21,Food run,Spending,Groceries,42.50\n2025-12-22,Safeway,Spending,Groceries,42.50\n")
+    assert [t["already"] for t in p["transactions"]] == [False, True]
+
+
+async def test_typed_rows_still_need_the_same_words(owner):
+    cat = await _cat(owner, "Groceries")
+    row = {"date": "2025-12-22", "description": "Safeway", "category_id": cat, "amount_cents": -4250}
+    await owner.post("h/budget/transactions", json=[row])
+    p = await _preview(owner, TX_HEAD + "2025-12-22,Food run,Spending,Groceries,42.50\n")
+    assert [t["already"] for t in p["transactions"]] == [False]
+
+
+async def test_saving_after_the_bank_added_one_is_refused(owner):
+    p = await _preview(owner, TX_HEAD + "2025-12-20,Food run,Spending,Groceries,42.50\n")
+    await _from_bank(owner, (22, "SAFEWAY #1234", -4250))
+    assert (await owner.post("h/budget/import", json=_kept(p))).status_code == 409

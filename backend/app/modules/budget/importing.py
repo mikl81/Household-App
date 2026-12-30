@@ -68,6 +68,24 @@ async def _ticked(db: AsyncSession, household_id: uuid.UUID, dates: Iterable[dt.
     return await service.ticked_income(db, household_id, min(days) - around, max(days) + around) if days else []
 
 
+async def _banked(db: AsyncSession, household_id: uuid.UUID, dates: Iterable[dt.date]) -> list[Transaction]:
+    """Rows a bank reported around these days. A file can have them in other words and on another day."""
+    days, around = set(dates), dt.timedelta(days=service.PAY_DAYS)
+    rows = await repository.list_transactions(db, household_id, min(days) - around, max(days) + around) if days else []
+    return [t for t in rows if t.source == "bank"]
+
+
+def _bank_rows_for(banked: list[Transaction], date: dt.date, description: str, amount_cents: int) -> list[Transaction]:
+    """The bank's rows this one could be, nearest day first. One that looks the same in every way is already counted."""
+    row = _same(date, description, amount_cents)
+    fits = [
+        t for t in banked
+        if t.amount_cents == amount_cents and abs((t.date - date).days) <= service.PAY_DAYS
+        and _same(t.date, t.description, t.amount_cents) != row
+    ]
+    return sorted(fits, key=lambda t: abs((t.date - date).days))
+
+
 def _pay_for(ticked: list[Transaction], date: dt.date, description: str, amount_cents: int) -> list[Transaction]:
     """The ticked paychecks this row could be: the same amount first, then nearly the same. One that looks the same in every way is already counted."""
     row = _same(date, description, amount_cents)
@@ -127,6 +145,20 @@ async def preview(db: AsyncSession, caller: Caller, data: bytes) -> ImportPrevie
         repeats.append(left[key] > 0)
         if left[key]:
             left[key] -= 1
+    # Then the bank's rows that weren't used up by a line in the same words.
+    taken = existing - left
+    free = []
+    banked = await _banked(db, caller.household_id, (t.date for t in found.transactions))
+    for t in banked:
+        key = _same(t.date, t.description, t.amount_cents)
+        if taken[key]:
+            taken[key] -= 1
+        else:
+            free.append(t)
+    for n, t in enumerate(found.transactions):
+        if not repeats[n] and (fits := _bank_rows_for(free, t.date, t.description, t.amount_cents)):
+            free.remove(fits[0])
+            repeats[n] = True
     # A paycheck that was ticked as received accounts for one row too, unless a row above was the same in every way.
     ticked = await _ticked(db, caller.household_id, (t.date for t in found.transactions))
     unused = [t for t in ticked if left[_same(t.date, t.description, t.amount_cents)] > 0]
@@ -153,7 +185,8 @@ async def preview(db: AsyncSession, caller: Caller, data: bytes) -> ImportPrevie
             category=names.get((t.category or "").lower()), written_category=t.category or "",
             already=repeat,
             ticked_pay=f"{pay.description}, ${pay.amount_cents / 100:,.2f} on {pay.date:%b} {pay.date.day}" if pay else None,
-            saved_matches=existing[key] + len(_pay_for(ticked, t.date, t.description, t.amount_cents)),
+            saved_matches=existing[key] + len(_pay_for(ticked, t.date, t.description, t.amount_cents))
+            + len(_bank_rows_for(banked, t.date, t.description, t.amount_cents)),
         ))
     return ImportPreview(
         budget=budget, transactions=transactions, unchanged=unchanged, problems=problems, ignored=found.ignored,
@@ -166,9 +199,11 @@ async def save(db: AsyncSession, caller: Caller, body: ImportIn) -> None:
     await db.execute(select(Household.id).where(Household.id == caller.household_id).with_for_update())
     existing = await _existing(db, caller.household_id, (t.date for t in body.transactions))
     ticked = await _ticked(db, caller.household_id, (t.date for t in body.transactions))
+    banked = await _banked(db, caller.household_id, (t.date for t in body.transactions))
     if any(
         existing[_same(t.date, t.description, t.read_cents)]
-        + len(_pay_for(ticked, t.date, t.description, t.read_cents)) != t.saved_matches
+        + len(_pay_for(ticked, t.date, t.description, t.read_cents))
+        + len(_bank_rows_for(banked, t.date, t.description, t.read_cents)) != t.saved_matches
         for t in body.transactions
     ):
         raise HTTPException(409, "Your transactions changed since you opened this file. Upload it again to check it.")
