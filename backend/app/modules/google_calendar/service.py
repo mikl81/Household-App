@@ -157,6 +157,7 @@ async def sync_account(db: AsyncSession, account_id: uuid.UUID, seconds: float =
 
     calendars: list[dict[str, Any]] = []
     copies: dict[str, list[dict[str, Any]]] = {}
+    rules: dict[str, dict[str, list[str]]] = {}
     refused = False
     try:
         async with asyncio.timeout(seconds):
@@ -168,6 +169,8 @@ async def sync_account(db: AsyncSession, account_id: uuid.UUID, seconds: float =
             for raw in calendars:
                 if raw["id"] in shown:
                     copies[raw["id"]] = await client.list_events(access, raw["id"], start, end)
+                    repeating = {e["recurringEventId"] for e in copies[raw["id"]] if "recurringEventId" in e}
+                    rules[raw["id"]] = await client.list_repeats(access, raw["id"], repeating, start, end)
     except client.NotConnected:
         refused = True
     except (client.GoogleError, TimeoutError):
@@ -190,7 +193,8 @@ async def sync_account(db: AsyncSession, account_id: uuid.UUID, seconds: float =
     try:
         for calendar in account.calendars:
             if calendar.shown and calendar.google_id in copies:
-                await importing.import_calendar(db, calendar, owner, copies[calendar.google_id], zone)
+                found = copies[calendar.google_id]
+                await importing.import_calendar(db, calendar, owner, found, rules.get(calendar.google_id, {}), zone)
         account.synced_at = utcnow()
         await db.commit()
     except StaleDataError:  # someone deleted an item halfway through

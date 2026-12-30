@@ -137,6 +137,10 @@ entry as an ordinary item (`importing.py`). Google can't push changes, because t
 - **Later changes in Google** update only the fields nobody has changed in the app. An entry deleted in Google takes its item
   with it unless someone changed or ticked it. An item deleted in the app doesn't come back.
 - **No duplicates**: the same entry in two calendars, or a hand-written item with the same title and day, is one item.
+- **Repeating entries** become what a repeat is everywhere in the app: an item per date, sharing a `series_id`. `items.repeats`
+  says how, from Google's own rule (`repeats.py`), including patterns the app's form doesn't offer. Dates that Google moved or
+  changed on their own are just items that differ. When someone changes or deletes "this and all later dates", dates that
+  come into range later follow: the import looks at the last two dates before a new one.
 - An entry over several days is one item a day, up to 31; a longer one is a single item on its first day. Private entries only
   say "Busy", declined ones are left out, and things already past when first imported count as done.
 - An account belongs to a member's id, never to a matching email address. Only its owner can change or disconnect it.

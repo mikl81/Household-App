@@ -39,7 +39,7 @@ function Kind({ item }: { item: Item }) {
               checked={item.type === t}
               onChange={async () => {
                 // A new bill usually needs an amount next, so the form follows.
-                if ((await updateItem(item.id, { type: t })) && t === 'bill') setDialog({ kind: 'form', id: item.id });
+                if ((await updateItem(item.id, { type: t }, !!item.series)) && t === 'bill') setDialog({ kind: 'form', id: item.id });
               }}
             />
             <TypeIcon type={t} size={20} />
@@ -47,7 +47,7 @@ function Kind({ item }: { item: Item }) {
           </label>
         ))}
       </fieldset>
-      <p className="note">Others from Google with the same title follow within a few minutes.</p>
+      <p className="note">{item.series ? 'The later dates change too. ' : ''}Others from Google with the same title follow within a few minutes.</p>
     </details>
   );
 }
@@ -87,6 +87,7 @@ export function ItemDialog({ id }: { id: string }) {
   const rows = (
     [
       ['When', `${/^(Today|Tomorrow|Yesterday)$/.test(rel) || rel.endsWith('ago') ? `${rel} · ` : ''}${date}${i.time ? ` · ${i.time}` : ''}`],
+      ['Repeats', i.repeats ?? ''],
       ['Category', bill ? (i.category ?? '') : ''],
       ['Where', bill ? '' : i.where],
       ['Notes', i.notes],

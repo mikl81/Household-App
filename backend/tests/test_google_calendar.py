@@ -6,14 +6,16 @@ from urllib.parse import parse_qs, unquote, urlsplit
 
 import httpx
 import pytest
+from sqlalchemy import update
 
 from app.core.config import get_settings
 from app.core.db import SessionLocal
 from app.core.events import EventEnvelope, EventTypes
+from app.modules.calendar.models import Item
 from app.modules.google_calendar import client as google
-from app.modules.google_calendar import sorting
+from app.modules.google_calendar import repeats, sorting
 from app.modules.google_calendar.jobs import sync_google_calendars
-from app.modules.google_calendar.models import GoogleAccount
+from app.modules.google_calendar.models import GoogleAccount, GoogleImport
 from app.modules.google_calendar.subscribers import forget_google_accounts
 
 YEAR = dt.date.today().year
@@ -35,6 +37,8 @@ class FakeGoogle:
         self.events = {"michael@gmail.com": [], "family@group": []}
         self.revoked, self.refuse, self.down = [], False, False
         self.page = 2
+        self.rules = {}  # a repeating event's id -> its recurrence
+        self.old_rules = {}  # the same, for ones Google leaves out when asked from a date on
 
     def __call__(self, req: httpx.Request) -> httpx.Response:
         if self.down:
@@ -56,6 +60,9 @@ class FakeGoogle:
                 {"id": "family@group", "summary": "Family", "backgroundColor": "#f83a22"},
             ]})
         calendar = unquote(re.search(r"/calendars/(.+)/events$", path)[1])
+        if req.url.params["singleEvents"] == "false":
+            rules = self.rules | ({} if "timeMin" in req.url.params else self.old_rules)
+            return httpx.Response(200, json={"items": [{"id": "single"}, *({"id": k, "recurrence": v} for k, v in rules.items())]})
         rows, at = self.events[calendar], int(req.url.params.get("pageToken", 0))
         more = {"nextPageToken": str(at + self.page)} if at + self.page < len(rows) else {}
         return httpx.Response(200, json={"items": rows[at:at + self.page], **more})
@@ -166,7 +173,7 @@ async def test_entries_become_items(owner, fake):
     ]
     assert (got[0]["type"], got[0]["where"], got[0]["notes"], got[0]["source"]) == ("event", "Home", "Bring pie\n& plates", "google")
     assert len({i["series_id"] for i in got[1:4]}) == 1
-    assert next(c for c in (await mine(owner))["calendars"] if c["name"] == "Family")["imported"] == {"event": 5}
+    assert next(c for c in (await mine(owner))["calendars"] if c["name"] == "Family")["imported"] == {"event": 3}  # the camp counts once
 
     await sync(owner)
     assert await items(owner) == got  # the same items, not new ones
@@ -270,6 +277,80 @@ async def test_fixing_one_fixes_the_rest(owner, fake):
     await owner.delete(f"h/calendar/items/{ids[2]}")
     await sync(owner)
     assert [i["id"] for i in await rows()] == ids[:2]
+
+
+async def test_repeats_work_like_the_apps_own(owner, fake):
+    fake.rules = {"s": ["EXDATE:20260101", "RRULE:FREQ=WEEKLY;BYDAY=TU"]}
+    days = [f"{YEAR + 1}-02-{n:02}" for n in (1, 8, 15, 22)]
+    await start(owner, fake, *weekly("Piano", days))
+
+    async def rows():
+        r = await owner.get("h/calendar/items", params={"start": f"{YEAR + 1}-01-01", "end": f"{YEAR + 1}-12-31"})
+        return r.json()
+
+    before = await rows()
+    assert len({i["series_id"] for i in before}) == 1 and {i["repeats"] for i in before} == {"Every week"}
+    [family] = [c for c in (await mine(owner))["calendars"] if c["name"] == "Family"]
+    assert family["imported"] == {"event": 1}
+
+    # Changing it from one date on leaves the date before alone, and dates Google adds later follow.
+    r = await owner.patch(f"h/calendar/items/{before[1]['id']}", params={"series": True}, json={"title": "Piano, Ava", "where": "Studio"})
+    assert len(r.json()) == 3
+    days += [f"{YEAR + 1}-03-01", f"{YEAR + 1}-03-08"]
+    fake.events["family@group"] = weekly("Piano", days)
+    await sync(owner)
+    assert [(i["title"], i["where"]) for i in await rows()] == [("Piano", "")] + [("Piano, Ava", "Studio")] * 5
+
+    # A change to one date stays on that date.
+    await edit(owner, (await rows())[-1], notes="Recital")
+    days.append(f"{YEAR + 1}-03-15")
+    fake.events["family@group"] = weekly("Piano", days)
+    await sync(owner)
+    assert [i["notes"] for i in await rows()][-2:] == ["Recital", ""]
+
+    # Deleting it from one date on also covers dates that Google adds later.
+    r = await owner.delete(f"h/calendar/items/{(await rows())[2]['id']}", params={"series": True})
+    assert r.status_code == 204
+    fake.events["family@group"] = weekly("Piano", days + [f"{YEAR + 1}-03-22"])
+    await sync(owner)
+    await sync(owner)
+    assert [i["date"] for i in await rows()] == days[:2]
+
+
+async def test_items_imported_before_repeats_were_known(owner, fake):
+    days = [f"{YEAR + 1}-02-{n:02}" for n in (1, 8, 15, 22)]
+    await start(owner, fake, *weekly("Piano", days))
+    async with SessionLocal() as db:  # as the version before left them
+        await db.execute(update(Item).values(repeats=None))
+        await db.execute(update(GoogleImport).values(series_id=None))
+        await db.commit()
+    url = "h/calendar/items", {"start": f"{YEAR + 1}-01-01", "end": f"{YEAR + 1}-12-31"}
+    first, second, third, _ = before = (await owner.get(url[0], params=url[1])).json()
+    await edit(owner, first, title="Mine")
+    await edit(owner, second, type="chore", done=True)
+    await owner.delete(f"h/calendar/items/{third['id']}")
+
+    fake.old_rules = {"s": ["RRULE:FREQ=WEEKLY;INTERVAL=2"]}
+    await sync(owner)
+    after = (await owner.get(url[0], params=url[1])).json()
+    assert [i["id"] for i in after] == [before[n]["id"] for n in (0, 1, 3)]
+    assert {i["repeats"] for i in after} == {"Every 2 weeks"} and {i["series_id"] for i in after} == {first["series_id"]}
+    assert (after[0]["title"], after[1]["type"], after[1]["done"]) == ("Mine", "chore", True)
+
+
+@pytest.mark.parametrize("rule, words", [
+    ("FREQ=WEEKLY;BYDAY=TU", "Every week"), ("FREQ=WEEKLY;WKST=SU;INTERVAL=2;BYDAY=TU", "Every 2 weeks"),
+    ("FREQ=WEEKLY;BYDAY=FR,MO,WE", "Every week on Monday, Wednesday and Friday"),
+    ("FREQ=WEEKLY;BYDAY=MO,TU,WE,TH,FR", "Every weekday"), ("FREQ=DAILY;COUNT=5", "Every day"),
+    ("FREQ=MONTHLY", "Every month"), ("FREQ=MONTHLY;BYDAY=2TU", "Every month on the 2nd Tuesday"),
+    ("FREQ=MONTHLY;BYDAY=-1FR", "Every month on the last Friday"), ("FREQ=MONTHLY;BYDAY=TU;BYSETPOS=3", "Every month on the 3rd Tuesday"),
+    ("FREQ=MONTHLY;INTERVAL=3;BYMONTHDAY=15", "Every 3 months"), ("FREQ=MONTHLY;BYMONTHDAY=-1", "Every month on the last day"),
+    ("FREQ=MONTHLY;BYDAY=1MO,3MO", "Several times a month"), ("FREQ=MONTHLY;BYMONTHDAY=1,15", "Several times a month"),
+    ("FREQ=YEARLY", "Every year"), ("FREQ=HOURLY", "Yes"),
+])
+def test_repeats_in_words(rule, words):
+    assert repeats.describe([f"RRULE:{rule}"]) == words
+    assert repeats.describe(None) == repeats.describe(["RDATE:20260101"]) == "Yes"
 
 
 async def test_same_thing_already_written_down_by_hand(owner, fake):
