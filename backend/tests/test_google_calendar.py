@@ -353,6 +353,71 @@ def test_repeats_in_words(rule, words):
     assert repeats.describe(None) == repeats.describe(["RDATE:20260101"]) == "Yes"
 
 
+def spaced(first, *gaps):
+    days = [dt.date.fromisoformat(first)]
+    for gap in gaps:
+        days.append(days[-1] + dt.timedelta(days=gap))
+    return days
+
+
+def on(*days):
+    return [dt.date.fromisoformat(d) for d in days]
+
+
+@pytest.mark.parametrize("dates, words", [
+    # Evenly spaced
+    (spaced("2027-01-05", 7, 7), "Every week"), (spaced("2027-01-05", 14, 14, 14), "Every 2 weeks"),
+    (spaced("2027-01-05", 182, 182), "Every 26 weeks"),
+    (spaced("2027-01-05", 1, 1, 1), "Every day"), (spaced("2027-01-05", 3, 3, 3), "Every 3 days"),
+    # By the month: the same day, the last day, or the same weekday
+    (on("2027-01-02", "2027-02-02", "2027-03-02"), "Every month"), (on("2027-07-01", "2027-08-01", "2027-09-01"), "Every month"),
+    (on("2027-01-30", "2027-02-28", "2027-03-30"), "Every month"),
+    (on("2027-01-31", "2027-02-28", "2027-03-31"), "Every month on the last day"),
+    (on("2027-01-15", "2027-04-15", "2027-07-15"), "Every 3 months"), (on("2026-05-06", "2027-05-06", "2028-05-06"), "Every year"),
+    (spaced("2027-01-11", 28, 28, 35, 28, 35), "Every month on the 2nd Monday"),
+    (on("2027-01-29", "2027-02-26", "2027-03-26", "2027-04-30"), "Every month on the last Friday"),
+    # Several days a week, or different days in alternate weeks
+    (spaced("2027-01-04", *[1, 1, 1, 1, 3] * 3), "Every weekday"),
+    (spaced("2027-01-04", *[2, 5] * 3), "Every week on Monday and Wednesday"),
+    (spaced("2027-01-06", *[6, 8] * 3), "Every 2 weeks: Wed, then Tue"),
+    (spaced("2027-01-07", *[1, 1, 4, 1, 1, 1, 5] * 3), "Every 2 weeks: Thu, Fri and Sat, then Wed, Thu, Fri and Sat"),
+    # Some dates left out
+    (spaced("2027-01-05", 14, 14, 28, 14, 14), "Every 2 weeks, with breaks"),
+    (spaced("2027-01-05", 7, 7, 21, 7, 7), "Every week, with breaks"),
+    (on("2027-01-03", "2027-02-03", "2027-06-03", "2027-07-03"), "Every month, with breaks"),
+    (spaced("2027-04-05", 28, 126, 28), "Every month on the 1st Monday, with breaks"),
+    (on("2027-01-02", "2027-05-02", "2027-06-02", "2027-07-02", "2027-11-02", "2027-12-02"), "Every month, with breaks"),
+    # No pattern, or too few dates to tell
+    ([], "Yes"), (spaced("2027-01-05"), "Yes"), (spaced("2027-01-05", 14), "Yes"), (spaced("2027-01-05", 14, 28), "Yes"),
+    (spaced("2027-01-05", 7, 21, 7, 14), "Yes"),
+    (spaced("2027-01-05", 3, 11, 5, 20, 2), "Yes"), (spaced("2027-01-05", 14, 14, 15, 14), "Yes"),
+    (spaced("2027-01-25", 56, 126), "Yes"), (spaced("2027-01-05", 7, 21, 7, 28, 14), "Yes"),
+    (spaced("2027-01-04", 1, 1, 1, 1, 3, 1, 1), "Yes"),
+])
+def test_repeats_from_the_dates(dates, words):
+    assert repeats.from_dates(dates) == words
+    assert repeats.from_dates(dates[::-1] + dates) == words  # in any order, and twice is once
+
+
+async def test_repeats_google_has_no_rule_for(owner, fake):
+    """Google keeps some repeats as a list of dates. One moved date doesn't hide the pattern; a real rule wins."""
+    days = [f"{YEAR + 1}-02-{n:02}" for n in (1, 8, 15, 22)]
+    rows = weekly("Piano", days)
+    moved = f"{YEAR + 1}-02-17"
+    rows[2] |= {"start": {"dateTime": f"{moved}T10:00:00-08:00"}, "end": {"dateTime": f"{moved}T10:30:00-08:00"}}
+    fake.rules = {"s": ["RDATE;VALUE=DATE:20270201"]}
+    await start(owner, fake, *rows)
+
+    async def said():
+        r = await owner.get("h/calendar/items", params={"start": f"{YEAR + 1}-01-01", "end": f"{YEAR + 1}-12-31"})
+        return [(i["date"], i["repeats"]) for i in r.json()]
+
+    assert await said() == [(d, "Every week") for d in (*days[:2], moved, days[3])]
+    fake.rules = {"s": ["RRULE:FREQ=HOURLY"]}
+    await sync(owner)
+    assert {words for _, words in await said()} == {"Yes"}
+
+
 async def test_same_thing_already_written_down_by_hand(owner, fake):
     r = await owner.post("h/calendar/items", json={"type": "event", "date": f"{YEAR}-12-31", "title": "dinner "})
     [mine_already] = r.json()

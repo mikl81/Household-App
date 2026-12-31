@@ -71,7 +71,26 @@ def _moment(raw: dict[str, str]) -> str:
     return dt.datetime.fromisoformat(raw["dateTime"]).astimezone(dt.timezone.utc).isoformat()
 
 
-def read_entry(raw: dict[str, Any], rules: dict[str, list[str]], zone: ZoneInfo) -> list[Entry]:
+def _day(raw: dict[str, str], zone: ZoneInfo) -> dt.date:
+    if "date" in raw:
+        return dt.date.fromisoformat(raw["date"])
+    return dt.datetime.fromisoformat(raw["dateTime"]).astimezone(zone).date()
+
+
+def _patterns(found: list[dict[str, Any]], rules: dict[str, list[str]], zone: ZoneInfo) -> dict[str, str]:
+    """How each repeating entry repeats, in words, by its id."""
+    dates: dict[str, list[dt.date]] = {}
+    for raw in found:
+        if "recurringEventId" in raw and raw.get("status") != "cancelled":
+            # A date that was moved still counts where it was.
+            dates.setdefault(raw["recurringEventId"], []).append(_day(raw.get("originalStartTime") or raw["start"], zone))
+    return {
+        id: repeats.describe(rules[id]) if repeats.has_rule(rules.get(id)) else repeats.from_dates(days)
+        for id, days in dates.items()
+    }
+
+
+def read_entry(raw: dict[str, Any], patterns: dict[str, str], zone: ZoneInfo) -> list[Entry]:
     """An item's worth for each day of one Google entry; none for one that doesn't belong on the calendar."""
     if raw.get("status") == "cancelled" or raw.get("eventType") in ("workingLocation", "focusTime"):
         return []
@@ -96,7 +115,7 @@ def read_entry(raw: dict[str, Any], rules: dict[str, list[str]], zone: ZoneInfo)
     # Guests' copies share the iCal id, and a date of a repeating entry keeps its original start when it is moved.
     uid = raw.get("iCalUID", raw["id"])
     original = _moment(raw["originalStartTime"]) if "originalStartTime" in raw else ""
-    pattern = repeats.describe(rules.get(raw["recurringEventId"])) if "recurringEventId" in raw else None
+    pattern = patterns.get(raw.get("recurringEventId"))
     out = []
     for n in range(days if days <= MAX_DAYS else 1):
         out.append(Entry(
@@ -291,7 +310,8 @@ async def import_calendar(
     # The days at the edges depend on the time zone, so nothing there is taken as deleted.
     first, last = start + dt.timedelta(days=1), end - dt.timedelta(days=2)
     # By key, in case an entry moved between pages while they were being read.
-    entries = {e.key: e for raw in found for e in read_entry(raw, rules, zone) if first <= e.date <= last}
+    patterns = _patterns(found, rules, zone)
+    entries = {e.key: e for raw in found for e in read_entry(raw, patterns, zone) if first <= e.date <= last}
     links = await repository.imports(db, household_id)
     known = Known(
         members=await repository.members(db, household_id), owner=owner if calendar.is_primary else None,
