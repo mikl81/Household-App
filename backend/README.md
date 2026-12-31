@@ -175,10 +175,18 @@ The design is in [../docs/superpowers/specs](../docs/superpowers/specs/2026-12-2
 - The worker asks Plaid for changes at seven minutes past every hour. Plaid can't notify the app, because the server isn't on the internet.
 - Each connection remembers a cursor, saved together with the changes it covers, so a PC that slept catches up without gaps or repeats.
 - Everything Plaid reports is kept in `bank_transactions`, not in the budget. Pending ones say `pending`; when one posts, Plaid
-  replaces it, and the final one waits as `review`. **Filing them in the budget isn't built yet.**
+  replaces it, and the final one becomes `review`, `added` or `aside`.
 - Amounts are turned round: Plaid counts money out as positive, the app as negative.
 - An account that two people share comes in only through the connection that was read first. It is recognised by bank, kind, last digits
-  and name. If that connection goes, the other one reads everything again.
+  and name, and its owner can correct that in Settings. What came before that connection's start still comes
+  from the other one, and if it goes, the other one reads everything again.
+- Filing is in `bank/filing.py`, in this order: something the budget may have already (within 5 days, same amount, or within 5% for
+  income) waits for a person; transfers between own accounts go aside (a card payment only if it also
+  arrived on a connected card); a merchant whose last two are filed the same way is added; the
+  rest wait. Payment apps and cash always wait. Matches are worked out when read, not stored.
+- `bank_transactions.saved` is what filing last put in the budget row. The bank's later corrections apply only where the row still
+  says that, so nobody's edit is undone. A row deleted in the budget stays deleted.
+- `transactions.source` is `bank` once a bank made or confirmed a row. Spreadsheet imports match those by amount and nearby day.
 - Only the person who connected a bank can sign in to it again or disconnect it. Everyone in the household sees it.
 - Disconnecting tells Plaid first and fails if Plaid can't be reached, so access isn't left running unseen. After a changed
   `HH_SECRET_KEY` it can't tell Plaid, and logs the connection's id instead.

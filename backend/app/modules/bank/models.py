@@ -30,7 +30,8 @@ class BankConnection(IdMixin, HouseholdScoped, TimestampMixin, Base):
     # How far the changes at Plaid have been read. Saved together with what was read.
     cursor: Mapped[str | None] = mapped_column(Text, nullable=True)
     start_date: Mapped[dt.date] = mapped_column(Date)  # anything earlier is left out
-    # [{id, name, mask, type, subtype, shared}]; shared = another connection already brings this account in.
+    # [{id, name, mask, type, subtype, shared, same_as, chosen}]; shared = another connection already brings this
+    # account in, as its account same_as; chosen = a person said so, or said that it isn't.
     accounts: Mapped[list] = mapped_column(JSONType, default=list)
     # Why it can't be read, until it can: "sign_in" (the bank wants the person again), "ended" (gone at Plaid) or
     # "key" (HH_SECRET_KEY changed). Empty for an outage, which passes by itself.
@@ -63,4 +64,5 @@ class BankTransaction(IdMixin, HouseholdScoped, TimestampMixin, Base):
     )
     created_row: Mapped[bool] = mapped_column(Boolean, default=False)  # filing added the budget row, not only linked it
     # What filing last put in the budget row. Anything that differs now was changed by someone.
+    # For a row that was there already, also what it was before.
     saved: Mapped[dict | None] = mapped_column(JSONType, nullable=True)

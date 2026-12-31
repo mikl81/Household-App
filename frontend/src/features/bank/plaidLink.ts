@@ -10,8 +10,10 @@ export interface Bank {
   id: string;
   member_name: string;
   mine: boolean;
+  institution_id: string;
   institution: string;
-  accounts: { name: string; mask: string | null; type: string; shared: boolean }[];
+  /** shared: another connection already brings it in, as its account same_as. */
+  accounts: { id: string; name: string; mask: string | null; type: string; shared: boolean; same_as: string | null }[];
   /** Why it can't be read: the bank wants the person again, Plaid no longer has it, or the server's key changed. */
   problem: 'sign_in' | 'ended' | 'key' | null;
   synced_at: string | null;
@@ -179,7 +181,7 @@ export function usePlaidReturn() {
     }
     finish(pending, received)
       .then((status) => {
-        if (status) say('Connected', 'Your transactions are on their way.');
+        if (status) say('Connected', 'Your transactions are on their way. They come up on the Budget page.');
         else say('Not connected', 'Nothing was changed.');
       })
       .catch((e: unknown) => say('Not connected', e instanceof ApiError ? e.message : 'Something went wrong. Try again.'))

@@ -138,7 +138,7 @@ tick the calendars to import. Everyone at home sees what they bring in.
 
 The app can read new transactions from your bank accounts through [Plaid](https://plaid.com), once an hour.
 Plaid sees the accounts you connect and their transactions. It can't move money, and the app never sees your
-bank password. For now the app collects the transactions; adding them to the Budget comes with a later update.
+bank password. New transactions come up on the Budget page to be filed, and stores you've filed the same way twice are added by themselves.
 
 **The free Trial plan allows 10 bank connections, ever.** One connection is one sign-in at one bank, with all its
 accounts. Disconnecting doesn't give one back, and connecting the same bank twice uses two, so try everything with Plaid's

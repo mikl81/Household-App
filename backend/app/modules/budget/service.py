@@ -299,6 +299,24 @@ async def take_back(db: AsyncSession, caller: Caller, tx_id: uuid.UUID) -> None:
         await db.flush()
 
 
+async def confirm_pay(db: AsyncSession, household_id: uuid.UUID, tx_id: uuid.UUID) -> str | None:
+    """The bank has this money too, so unticking the paycheck that added it must not remove it. Gives that paycheck. Caller commits."""
+    mine = (_items.c.household_id == household_id, _items.c.transaction_id == tx_id, _items.c.made_transaction)
+    item_id = await db.scalar(select(_items.c.id).where(*mine))
+    if item_id is not None:
+        await db.execute(update(_items).where(*mine).values(made_transaction=False))
+    return str(item_id) if item_id else None
+
+
+async def unconfirm_pay(db: AsyncSession, household_id: uuid.UUID, item_id: uuid.UUID, tx_id: uuid.UUID) -> None:
+    """Undoes confirm_pay, if the paycheck still has that transaction. Caller commits."""
+    await db.execute(
+        update(_items)
+        .where(_items.c.household_id == household_id, _items.c.id == item_id, _items.c.transaction_id == tx_id)
+        .values(made_transaction=True)
+    )
+
+
 async def ticked_income(db: AsyncSession, household_id: uuid.UUID, start: dt.date, end: dt.date) -> list[Transaction]:
     """Income that ticking a paycheck added, so a bank's or file's own row for it can be told apart from new money."""
     added = select(_items.c.transaction_id).where(_items.c.household_id == household_id, _items.c.made_transaction)

@@ -1,10 +1,10 @@
 import { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import {
   fromItem, fromPlan, fromTransaction, toItem, toPlan, toTransaction,
-  type RemoteAmount, type RemoteCategory, type RemoteItem, type RemoteMember, type RemoteTransaction,
+  type RemoteAmount, type RemoteBankRow, type RemoteCategory, type RemoteItem, type RemoteMember, type RemoteReview, type RemoteTransaction,
 } from '../data/remote';
 import { budgetsIn } from '../data/selectors';
-import type { BudgetPlan, Category, Item, Transaction } from '../data/types';
+import { INCOME, type BudgetPlan, type Category, type Item, type Transaction } from '../data/types';
 import { api, ApiError } from '../lib/api';
 import { addDays, dayKey, parseDay, type DayKey } from '../lib/dates';
 import { useSession } from './session';
@@ -26,12 +26,14 @@ interface Data {
   amounts: RemoteAmount[];
   /** The people in the household, in the order they were added. */
   members: RemoteMember[];
+  /** What banks reported that the Budget doesn't count. */
+  bank: RemoteReview | null;
   /** Items and transactions are fetched a calendar year at a time; these years are here. */
   years: number[];
 }
 type Change = (d: Data) => Data;
 
-const EMPTY: Data = { items: [], transactions: [], categories: [], amounts: [], members: [], years: [] };
+const EMPTY: Data = { items: [], transactions: [], categories: [], amounts: [], members: [], bank: null, years: [] };
 
 /** Case-insensitive match, so "ava" and "Ava " are the same person or category. */
 const same = (a: string, b: string) => a.trim().toLowerCase() === b.trim().toLowerCase();
@@ -56,6 +58,9 @@ const letGo = (d: Data, id: string): Data => ({
   ...d,
   items: d.items.map((r) => (r.transaction_id === id ? { ...r, transaction_id: null, made_transaction: false } : r)),
 });
+
+/** What to do with a bank transaction. "restore" puts it back among the waiting ones. */
+export type BankAction = { action: 'aside' | 'restore' } | { action: 'add'; category: Category } | { action: 'link'; transaction: string };
 
 /** What arrived, when it isn't simply the amount expected. */
 export interface Received {
@@ -111,15 +116,16 @@ function useHouseholdStore() {
       const byYear = <T,>(path: string) =>
         Promise.all(years.map((y) => api<T[]>('GET', `${base}/${path}?start=${dayKey(y, 0, 1)}&end=${dayKey(y, 11, 31)}`))).then((r) => r.flat());
       try {
-        const [items, transactions, categories, amounts, members] = await Promise.all([
+        const [items, transactions, categories, amounts, members, bank] = await Promise.all([
           byYear<RemoteItem>('calendar/items'),
           byYear<RemoteTransaction>('budget/transactions'),
           api<RemoteCategory[]>('GET', `${base}/budget/categories`),
           api<RemoteAmount[]>('GET', `${base}/budget/amounts`),
           api<RemoteMember[]>('GET', `${base}/members`),
+          api<RemoteReview>('GET', `${base}/bank/review`),
           renew(),
         ]);
-        setConfirmed({ items, transactions, categories, amounts, members, years });
+        setConfirmed({ items, transactions, categories, amounts, members, bank, years });
         setSyncedAt(new Date());
         setFailed(false);
       } catch (e) {
@@ -273,10 +279,14 @@ function useHouseholdStore() {
           return (d) => ({ ...d, transactions: [...d.transactions, ...rows] });
         }),
       /** Puts back a deleted transaction, and the paycheck that had it points at it again. */
-      restoreTransaction: ({ id: _id, ...t }: Transaction, pay?: Item) =>
+      restoreTransaction: ({ id: was, ...t }: Transaction, pay?: Item) =>
         save(async () => {
           const link = pay && { pay_for: pay.id, made_for_pay: !!pay.madeTransaction };
-          const [row] = await api<RemoteTransaction[]>('POST', `${base}/budget/transactions`, [{ ...fromTransaction(t, categoryId), ...link }]);
+          const body = { ...fromTransaction(t, categoryId), ...link };
+          // One from a bank is tied to what the bank reported, and stays that way.
+          const row = t.bank
+            ? await api<RemoteTransaction>('POST', `${base}/bank/restored`, { was, transaction: body })
+            : (await api<RemoteTransaction[]>('POST', `${base}/budget/transactions`, [body]))[0];
           return (d) => ({
             ...d,
             transactions: [...d.transactions, row],
@@ -295,6 +305,30 @@ function useHouseholdStore() {
       },
       deleteTransaction: (id: string) =>
         save(() => remove(`budget/transactions/${id}`), (d) => ({ ...letGo(d, id), transactions: without(d.transactions, id) })),
+
+      /** Files a bank transaction, or undoes that. */
+      fileBankRow: (id: string, what: BankAction) =>
+        save(
+          async () => {
+            const income = what.action === 'add' && what.category === INCOME;
+            const body = {
+              action: what.action, is_income: income,
+              category_id: what.action === 'add' && !income ? categoryId(what.category) : null,
+              transaction_id: what.action === 'link' ? what.transaction : null,
+            };
+            const r = await api<{ review: RemoteReview; transaction: RemoteTransaction | null; removed: string | null }>('POST', `${base}/bank/review/${id}`, body);
+            const row = r.transaction;
+            return (d) => {
+              const gone = r.removed ? letGo(d, r.removed) : d;
+              const shown = row && d.years.includes(Number(row.date.slice(0, 4)));
+              return {
+                ...gone, bank: r.review,
+                transactions: [...d.transactions.filter((t) => t.id !== r.removed && t.id !== row?.id), ...(shown ? [row] : [])],
+              };
+            };
+          },
+          (d) => ({ ...d, bank: d.bank && { ...d.bank, waiting: without(d.bank.waiting, id), aside: without(d.bank.aside, id) } }),
+        ),
 
       /** Sets a category's monthly amount from a month ("2026-12") on. Months that already set their own later keep it. */
       setBudget: (category: Category, cents: number, from: string) => {
@@ -381,6 +415,7 @@ function useHouseholdStore() {
         const item = toItem(i, data.categories);
         return item.transaction ? { ...item, received: amounts.get(item.transaction) } : item;
       }),
+      bank: data.bank,
       transactions: data.transactions.map((t) => toTransaction(t, data.categories)),
       /** What each category gets a month, by the month the amount starts. Read it with budgetsIn(). */
       budgets: toPlan(data.categories, data.amounts),
@@ -393,10 +428,12 @@ function useHouseholdStore() {
     }),
     [data, amounts],
   );
+  /** The category a bank transaction probably belongs to. */
+  const bankCategory = ({ suggestion: s }: RemoteBankRow) => (s?.is_income ? INCOME : data.categories.find((c) => c.id === s?.category_id)?.name);
   /** Whether everything a screen about this day shows has been fetched. */
   const loaded = (k: DayKey) => yearsAround(k).every((y) => data.years.includes(y));
 
-  return { ...shown, ...actions, base, loaded, sync: { syncedAt, online, failed, refresh } };
+  return { ...shown, ...actions, bankCategory, base, loaded, sync: { syncedAt, online, failed, refresh } };
 }
 
 type Store = ReturnType<typeof useHouseholdStore>;

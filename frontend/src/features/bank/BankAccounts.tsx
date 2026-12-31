@@ -24,7 +24,8 @@ function state(b: Bank) {
 
 /** Settings: connect a bank through Plaid, and see when each was last checked. */
 export function BankAccounts({ scrollTo }: { scrollTo: boolean }) {
-  const { base } = useHousehold();
+  const { base, sync } = useHousehold();
+  const { refresh } = sync;
   const [status, setStatus] = useState<BankStatus | null>(null);
   const [start, setStart] = useState<Start>('month');
   /** The bank about to be disconnected, while asking whether to. */
@@ -59,11 +60,12 @@ export function BankAccounts({ scrollTo }: { scrollTo: boolean }) {
     try {
       const s = await api<BankStatus>('POST', `${base}/bank/sync`);
       if (open.current) setStatus(s);
+      void refresh(); // the Budget may have new ones
     } catch {
       // Nobody asked for this one, and the hourly check comes round anyway.
     }
     if (open.current) setTries((n) => n + 1);
-  }, [base]);
+  }, [base, refresh]);
   useEffect(() => {
     if (!waiting) return setTries(0);
     if (tries >= FIRST_CHECKS_MS.length) return;
@@ -78,6 +80,7 @@ export function BankAccounts({ scrollTo }: { scrollTo: boolean }) {
     try {
       const s = await work();
       if (s) setStatus(s);
+      void refresh();
     } catch (e) {
       setError(message(e));
       // It may have gone through all the same.
@@ -95,6 +98,8 @@ export function BankAccounts({ scrollTo }: { scrollTo: boolean }) {
       if (missed.length) setError(`Plaid didn't answer for ${missed.map((c) => c.institution).join(', ')}. Try again in a minute.`);
       return s;
     });
+  const setAccount = (b: Bank, account: string, same_as: string | null) =>
+    run(() => api<BankStatus>('POST', `${base}/bank/connections/${b.id}/accounts`, { account_id: account, same_as }));
   const disconnect = (b: Bank) =>
     run(async () => {
       await api('DELETE', `${base}/bank/connections/${b.id}`);
@@ -119,7 +124,7 @@ export function BankAccounts({ scrollTo }: { scrollTo: boolean }) {
                 <b>{b.institution}</b>
                 <small>{state(b)}</small>
               </p>
-              <Accounts bank={b} />
+              <Accounts bank={b} all={status.connections} busy={busy} set={(account, sameAs) => void setAccount(b, account, sameAs)} />
               <div className="row">
                 {b.problem === 'sign_in' && here && <button className="pri" disabled={busy} onClick={() => void run(() => connectBank(base, start, status.connections.length, b.id))}>Sign in again<span className="sr-only"> to {b.institution}</span></button>}
                 <button className="ghost" disabled={busy} onClick={() => setStopping(b.id)}>Disconnect<span className="sr-only"> {b.institution}</span></button>
@@ -165,7 +170,7 @@ export function BankAccounts({ scrollTo }: { scrollTo: boolean }) {
           )}
           {mine.length > 0 && here && <p className="note">Connect each bank once. If one above asks you to sign in again, use its own button: connecting it anew uses another of Plaid's 10 connections.</p>}
           {status.connections.length > 0 && <button disabled={busy} onClick={() => void checkNow()}>Check banks now</button>}
-          <p className="note">You sign in to your bank in Plaid's window, so the app never sees your password. It can read transactions and can't move money. New ones are checked every hour. They aren't added to the Budget yet; that comes with the next update.</p>
+          <p className="note">You sign in to your bank in Plaid's window, so the app never sees your password. It can read transactions and can't move money. New ones are checked every hour and come up on the Budget page. Stores you've filed the same way twice are added by themselves.</p>
         </>
       )}
       <p className="err" role="alert">{error}</p>
@@ -173,16 +178,33 @@ export function BankAccounts({ scrollTo }: { scrollTo: boolean }) {
   );
 }
 
-function Accounts({ bank }: { bank: Bank }) {
+const nameOf = (a: Bank['accounts'][number]) => a.name + (a.mask ? ` ··${a.mask}` : '');
+
+/** A bank's accounts. With `set`, the person can say which of them another connection brings in as well. */
+function Accounts({ bank, all = [], busy, set }: { bank: Bank; all?: Bank[]; busy?: boolean; set?: (account: string, sameAs: string | null) => void }) {
   if (!bank.accounts.length) return null;
+  const others = all
+    .filter((c) => c.id !== bank.id && c.institution_id === bank.institution_id)
+    .flatMap((c) => c.accounts.filter((a) => !a.shared).map((a) => ({ id: a.id, name: `${nameOf(a)}, connected by ${c.mine ? 'you' : c.member_name}` })));
+  const choose = !!set && others.length > 0;
   return (
-    <ul className="bankaccts">
-      {bank.accounts.map((a, i) => (
-        <li key={i}>
-          {a.name}{a.mask && ` ··${a.mask}`}
-          {a.shared && <small>Already brought in by another connection</small>}
-        </li>
-      ))}
-    </ul>
+    <>
+      <ul className="bankaccts">
+        {bank.accounts.map((a) => (
+          <li key={a.id}>
+            {nameOf(a)}
+            {choose ? (
+              <select value={a.same_as ?? ''} disabled={busy} aria-label={`Count ${nameOf(a)}`} onChange={(e) => set(a.id, e.target.value || null)}>
+                <option value="">Its own account</option>
+                {others.map((o) => <option key={o.id} value={o.id}>Same as {o.name}</option>)}
+              </select>
+            ) : (
+              a.shared && <small>Already brought in by another connection</small>
+            )}
+          </li>
+        ))}
+      </ul>
+      {choose && <p className="note">If two of you connected the same account, pick "Same as" here so it's counted once. Its transactions then leave the Budget, except any you changed.</p>}
+    </>
   );
 }
