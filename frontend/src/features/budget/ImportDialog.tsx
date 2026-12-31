@@ -18,6 +18,8 @@ interface Preview {
     category: Category | null;
     written_category: string;
     already: boolean;
+    /** A ticked paycheck this could be, as the amount is close: "Paycheck, $2,500.00 on Dec 1". */
+    ticked_pay: string | null;
     saved_matches: number;
   }[];
   unchanged: number;
@@ -36,8 +38,8 @@ const FIRST_ROWS = 50;
 const message = (e: unknown) => (e instanceof ApiError ? e.message : 'Something went wrong. Try again.');
 const count = (n: number, one: string, many = `${one}s`) => `${n.toLocaleString('en-US')} ${n === 1 ? one : many}`;
 const monthName = (k: DayKey) => `${MONTHS[parseDay(k).getMonth()]} ${parseDay(k).getFullYear()}`;
-/** Rows that need a category come first, then new ones, then the ones that look saved already. */
-const rank = (t: Tx) => (t.already ? 2 : t.kind ? 1 : 0);
+/** Rows that need an answer come first (a category, or whether it is pay already ticked), then new ones, then the ones that look saved already. */
+const rank = (t: Tx) => (t.already ? 2 : t.kind && !t.ticked_pay ? 1 : 0);
 
 /**
  * Updates the budget and adds transactions from an Excel or CSV file laid out like the template.
@@ -83,7 +85,7 @@ export function ImportDialog() {
         p.transactions
           .map((t) => {
             const category = t.is_income ? INCOME : t.category;
-            return { ...t, keep: !t.already, kind: category ? kindOf({ category, amount: t.amount_cents }) : '' };
+            return { ...t, keep: !t.already && !t.ticked_pay, kind: category ? kindOf({ category, amount: t.amount_cents }) : '' };
           })
           .sort((a, b) => rank(a) - rank(b)),
       );
@@ -107,6 +109,7 @@ export function ImportDialog() {
   const keptTxs = txs.filter((t) => t.keep);
   const unfiled = keptTxs.filter((t) => !usable(t.kind)).length;
   const repeats = txs.filter((t) => t.already).length;
+  const maybePay = txs.filter((t) => t.ticked_pay).length;
 
   const changeAmount = (n: number, keep: boolean) => {
     setError('');
@@ -265,6 +268,7 @@ export function ImportDialog() {
           <>
             <h3>{count(txs.length, 'transaction')}</h3>
             {repeats > 0 && <p>{repeats === 1 ? '1 looks like one you already have, so it is' : `${count(repeats, 'row')} look like ones you already have, so they are`} unchecked. Check any that you want added again.</p>}
+            {maybePay > 0 && <p>{maybePay === 1 ? '1 row could be a paycheck you already ticked, so it is' : `${maybePay} rows could be paychecks you already ticked, so they are`} unchecked. Check any that are other money.</p>}
             <ul className="mitems found">
               {(all ? txs : txs.slice(0, FIRST_ROWS)).map((t, i) => {
                 const kind = usable(t.kind);
@@ -275,6 +279,7 @@ export function ImportDialog() {
                     <label htmlFor={`tx-${i}`}>
                       {t.description}
                       <small>{shortDay(t.date)}, {t.date.slice(0, 4)}{t.already && ' · Already added'}</small>
+                      {t.ticked_pay && <small>Is this the pay you ticked? {t.ticked_pay}</small>}
                       {!kind && t.keep && <small className="ferr">{t.written_category ? `There's no category called ${t.written_category}` : 'No category in the file'}</small>}
                     </label>
                     <select value={kind} onChange={(e) => pickKind(i, e.target.value)} aria-label={`Category: ${t.description}`}>

@@ -1,12 +1,16 @@
 import { TypeIcon } from '../../components/TypeIcon';
-import { isCheckable, TYPES } from '../../data/constants';
+import { doneWord, isCheckable, TYPES } from '../../data/constants';
 import { itemsOn, sums, txOn } from '../../data/selectors';
+import type { Item } from '../../data/types';
 import { fmtDay, relDay, type DayKey } from '../../lib/dates';
 import { billMoney, money2 } from '../../lib/money';
 import { useHousehold } from '../../state/household';
 import { useUi } from '../../state/ui';
 import { reasonFor, useAttention } from '../../state/useAttention';
 import { useSetDone } from '../../state/useSetDone';
+
+/** Expected money is never mistaken for money that came in. */
+const doneOr = (i: Item) => (i.done ? doneWord(i.type) : 'expected');
 
 /** The whole-day preview: every item with check-offs, and the day's money. */
 export function DayDialog({ date }: { date: DayKey }) {
@@ -26,13 +30,13 @@ export function DayDialog({ date }: { date: DayKey }) {
         <ul className="mitems">
           {its.map((i) => (
             <li key={i.id} className={i.done ? 'done' : ''}>
-              {isCheckable(i) || i.type === 'bill' ? (
+              {isCheckable(i) || i.type === 'bill' || i.type === 'income' ? (
                 <label className="mcheck">
                   <input
                     type="checkbox"
                     checked={i.done}
                     onChange={(e) => setDone(i.id, e.target.checked)}
-                    aria-label={`${i.type === 'bill' ? 'Paid' : 'Done'}: ${i.title}`}
+                    aria-label={`${i.type === 'bill' ? 'Paid' : i.type === 'income' ? 'Received' : 'Done'}: ${i.title}`}
                   />
                 </label>
               ) : (
@@ -44,7 +48,7 @@ export function DayDialog({ date }: { date: DayKey }) {
                   {i.title}
                   <small>
                     {reasonFor(attention, i.id) && <em>{reasonFor(attention, i.id)} · </em>}
-                    {[TYPES[i.type].name, i.time, i.type === 'bill' ? billMoney(i.amount) : i.who].filter(Boolean).join(' · ')}
+                    {[TYPES[i.type].name, i.time, i.type === 'bill' || i.type === 'income' ? billMoney(i.received ?? i.amount) : '', i.type === 'income' ? doneOr(i) : '', i.type === 'bill' ? '' : i.who].filter(Boolean).join(' · ')}
                   </small>
                 </span>
               </button>

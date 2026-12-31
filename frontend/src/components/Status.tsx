@@ -26,6 +26,11 @@ export function statusOf(i: Item, today: DayKey, nowHm: string): Status {
     if (away === 1) return { tone: 'warn', glyph: 'clock', text: 'Due tomorrow' };
     return { tone: 'plain', glyph: 'cal', text: `Due in ${plural(away, 'day')}` };
   }
+  if (i.type === 'income') {
+    if (i.done) return { tone: 'ok', glyph: 'check', text: 'Received' };
+    if (away < 0) return { tone: 'warn', glyph: 'clock', text: 'Not received yet' };
+    return { tone: 'plain', glyph: 'cal', text: away === 0 ? 'Expected today' : away === 1 ? 'Expected tomorrow' : `Expected in ${plural(away, 'day')}` };
+  }
   if (isCheckable(i)) {
     if (i.done) return { tone: 'ok', glyph: 'check', text: 'Done' };
     if (away < 0) return { tone: 'bad', glyph: 'alert', text: `Not done, ${plural(-away, 'day')} late` };

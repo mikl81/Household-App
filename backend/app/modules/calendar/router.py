@@ -1,4 +1,4 @@
-"""Calendar routes: every item on a day (events, tasks, errands, chores, bills)."""
+"""Calendar routes: every item on a day (events, tasks, errands, chores, bills, income)."""
 import datetime as dt
 import uuid
 

@@ -1,12 +1,15 @@
 """Budget rules: categories, their monthly amounts, and transactions."""
+import datetime as dt
 import uuid
+from zoneinfo import ZoneInfo
 
 from fastapi import HTTPException, status
-from sqlalchemy import Uuid, column, delete, func, select, table, update
+from sqlalchemy import Boolean, String, Uuid, cast, column, delete, func, select, table, update
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core.deps import Caller
 from app.core.events import EventEnvelope, EventTypes, publish
+from app.core.models import Household
 
 from . import repository
 from .models import INCOME, BudgetAmount, Category, Transaction
@@ -14,7 +17,15 @@ from .schemas import AmountIn, CategoryIn, CategoryPatch, CategoryUsage, Transac
 
 # Bills on the calendar are filed under a category too. They belong to the calendar
 # module, so removing a category refiles them through the table, not its model.
-_items = table("items", column("household_id", Uuid), column("category_id", Uuid))
+# Income there points at the transaction it became.
+_items = table(
+    "items", column("id", Uuid), column("household_id", Uuid), column("category_id", Uuid), column("type"), column("done", Boolean),
+    column("transaction_id", Uuid), column("made_transaction", Boolean),
+)
+
+# How far from the day it was expected money can arrive, and by how much it can differ before nobody is asked.
+PAY_DAYS = 5
+PAY_CLOSE = 0.05
 
 NO_INCOME = "Income has to be more than $0.00"
 
@@ -171,10 +182,20 @@ async def add_transactions(
             raise _bad(422, "One of the categories is no longer there. Pick another")
         if body.is_income and body.amount_cents == 0:
             raise _bad(422, NO_INCOME)
-        tx = Transaction(household_id=household_id, upload_id=upload_id, **body.model_dump())
+        tx = Transaction(household_id=household_id, upload_id=upload_id, **body.model_dump(exclude={"pay_for", "made_for_pay"}))
         db.add(tx)
         txs.append(tx)
     await db.flush()
+    for body, tx in zip(rows, txs):
+        if body.is_income and body.pay_for is not None:
+            await db.execute(
+                update(_items)
+                .where(
+                    _items.c.household_id == household_id, _items.c.id == body.pay_for, _items.c.done,
+                    cast(_items.c.type, String) == "income", _items.c.transaction_id.is_(None),
+                )
+                .values(transaction_id=tx.id, made_transaction=body.made_for_pay)
+            )
     await publish(
         db,
         EventEnvelope(
@@ -201,6 +222,12 @@ async def update_transaction(db: AsyncSession, caller: Caller, tx_id: uuid.UUID,
     if "category_id" in body.model_fields_set and body.category_id is not None and "is_income" not in body.model_fields_set:
         tx.is_income = False  # picking a category means it is no longer income
     await _check_category(db, caller, tx)
+    if not tx.is_income:  # so it can't be anyone's pay any more
+        await db.execute(
+            update(_items)
+            .where(_items.c.household_id == caller.household_id, _items.c.transaction_id == tx.id)
+            .values(transaction_id=None, made_transaction=False)
+        )
     await db.commit()
     return tx
 
@@ -208,3 +235,75 @@ async def update_transaction(db: AsyncSession, caller: Caller, tx_id: uuid.UUID,
 async def delete_transaction(db: AsyncSession, caller: Caller, tx_id: uuid.UUID) -> None:
     await db.delete(await get_transaction(db, caller, tx_id))
     await db.commit()
+
+
+# --- income on the calendar ---
+
+
+async def find_transaction(db: AsyncSession, caller: Caller, tx_id: uuid.UUID) -> Transaction | None:
+    return await repository.get_transaction(db, caller.household_id, tx_id)
+
+
+async def is_free_income(db: AsyncSession, household_id: uuid.UUID, tx_id: uuid.UUID) -> bool:
+    """Whether this is income that no other paycheck on the calendar has taken."""
+    tx = await repository.get_transaction(db, household_id, tx_id)
+    taken = await db.scalar(select(func.count()).where(_items.c.transaction_id == tx_id))
+    return tx is not None and tx.is_income and not taken
+
+
+async def receive(
+    db: AsyncSession, caller: Caller, expected: dt.date, title: str, amount_cents: int | None,
+    arrived: dt.date | None, tx_id: uuid.UUID | None, separate: bool,
+) -> tuple[Transaction, bool]:
+    """The transaction for income that arrived, and whether it was added for it. Caller commits.
+
+    Income of the same amount around that day is taken to be it. With nearly the same amount, or for pay
+    that came early or late, it could also be other pay, so the person has to say (tx_id or separate).
+    The amount is only needed without tx_id.
+    """
+    if tx_id is not None:
+        if not await is_free_income(db, caller.household_id, tx_id):
+            raise _bad(422, "That income is no longer free to use. Look at it again")
+        return await repository.get_transaction(db, caller.household_id, tx_id), False
+    zone = await db.scalar(select(Household.timezone).where(Household.id == caller.household_id))
+    today = dt.datetime.now(ZoneInfo(zone)).date()
+    around = dt.timedelta(days=PAY_DAYS)
+    if arrived is not None and arrived > today:
+        raise _bad(422, "The day it arrived can't be after today")
+    # A few days late usually means it was ticked late. Longer than that, it probably came late.
+    day = arrived or (expected if today - around <= expected <= today else today)
+    taken = select(_items.c.transaction_id).where(
+        _items.c.household_id == caller.household_id, _items.c.transaction_id.is_not(None)
+    )
+    q = select(Transaction).where(
+        Transaction.household_id == caller.household_id, Transaction.is_income,
+        Transaction.date >= min(day, expected) - around, Transaction.date <= max(day, expected) + around, Transaction.id.not_in(taken),
+    )
+    found = sorted(await db.scalars(q), key=lambda t: abs((t.date - expected).days))
+    equal = [t for t in found if t.amount_cents == amount_cents]
+    if equal and abs(equal[0].date - expected) <= around:
+        return equal[0], False
+    close = next((t for t in equal + found if abs(t.amount_cents - amount_cents) <= amount_cents * PAY_CLOSE), None)
+    if close and not separate:
+        raise _bad(409, f"The Budget has income of ${close.amount_cents / 100:,.2f} on {close.date:%b} {close.date.day}. Open {title} to say if it's the same.")
+    row = TransactionIn(date=day, description=title, is_income=True, amount_cents=amount_cents)
+    [tx] = await add_transactions(db, caller.household_id, [row], caller.member_id)
+    return tx, True
+
+
+async def take_back(db: AsyncSession, caller: Caller, tx_id: uuid.UUID) -> None:
+    """Remove the transaction a tick added, unless a bank has reported that money since. Caller commits."""
+    tx = await repository.get_transaction(db, caller.household_id, tx_id)
+    if tx is not None and tx.source != "bank":
+        await db.delete(tx)
+        await db.flush()
+
+
+async def ticked_income(db: AsyncSession, household_id: uuid.UUID, start: dt.date, end: dt.date) -> list[Transaction]:
+    """Income that ticking a paycheck added, so a bank's or file's own row for it can be told apart from new money."""
+    added = select(_items.c.transaction_id).where(_items.c.household_id == household_id, _items.c.made_transaction)
+    q = select(Transaction).where(
+        Transaction.household_id == household_id, Transaction.is_income, Transaction.id.in_(added),
+        Transaction.date >= start, Transaction.date <= end,
+    )
+    return list(await db.scalars(q.order_by(Transaction.date)))

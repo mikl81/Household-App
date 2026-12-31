@@ -1,4 +1,4 @@
-"""Sorts a Google entry into one of the app's five kinds, from its words. Nothing leaves the server.
+"""Sorts a Google entry into one of the app's six kinds, from its words. Nothing leaves the server.
 
 The rules run from the surest sign to the weakest, and an entry with no sign at all is an event.
 When one is wrong, people change the item's kind and the import follows them (importing.py).
@@ -7,11 +7,11 @@ import re
 
 from app.modules.calendar.models import ItemType
 
-E, T, R, C, B = ItemType.event, ItemType.task, ItemType.errand, ItemType.chore, ItemType.bill
+E, T, R, C, B, I = ItemType.event, ItemType.task, ItemType.errand, ItemType.chore, ItemType.bill, ItemType.income
 
 NAMES = {
     "event": E, "events": E, "task": T, "tasks": T, "to do": T, "todo": T, "to-do": T, "to dos": T, "to-dos": T,
-    "reminder": T, "reminders": T, "errand": R, "errands": R, "chore": C, "chores": C, "bill": B, "bills": B,
+    "reminder": T, "reminders": T, "errand": R, "errands": R, "chore": C, "chores": C, "bill": B, "bills": B, "income": I,
 }
 
 
@@ -44,6 +44,10 @@ RULES: list[tuple[re.Pattern, ItemType]] = [
         "fix", "repair", "order", "sign ?up", "register", "send", "prepare", "prep", "pack", "plan", "write", "cancel",
         "update", "check (?!-?in|-?out)", "install", "remember", "remind", "apply", "research", "replace", "print", "set ?up",
     ), T),
+    (_any(
+        "pay ?checks?", "pay ?day(?! loans?)", "payroll(?! tax(?:es)?)", "salary(?! review)", "wages", "get paid",
+        "direct deposit(?! form)", "income(?! tax(?:es)?)",
+    ), I),
     (_any(
         "(?<!uncle )(?<!with )(?<!aunt )bill(?:s)? (?:due|payment)", "mortgage", "rent (?:due|payment)", "payment", "premium",
         "invoice", "tuition", "hoa", "(?:insurance|loan|tax|taxes|card|subscription|membership) due", "dues", "autopay",

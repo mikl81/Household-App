@@ -1,7 +1,7 @@
 import { Fragment, useEffect, useRef } from 'react';
 import { Avatar } from '../../components/People';
 import { TypeIcon } from '../../components/TypeIcon';
-import { TYPES } from '../../data/constants';
+import { doneWord, TYPES } from '../../data/constants';
 import { byDateTime, splitWho, sums, txOn } from '../../data/selectors';
 import type { Item } from '../../data/types';
 import { fmtDay, parseDay, range, relDay, weekStartOf, type DayKey } from '../../lib/dates';
@@ -91,7 +91,7 @@ export function WeekList({ attention, label, shade }: Props) {
                 <span className="pic"><TypeIcon type={i.type} size={20} /></span>
                 <span className="wtext">
                   <b>{i.title}</b>
-                  <small>{reason && <em>{reason} · </em>}{i.type === 'bill' ? i.amount == null ? billMoney(i.amount) : `${money(i.amount)} ${i.done ? 'paid' : 'due'}` : i.time || 'Any time'}</small>
+                  <small>{reason && <em>{reason} · </em>}{i.type === 'bill' || i.type === 'income' ? i.amount == null ? billMoney(i.amount) : `${money(i.received ?? i.amount)} ${i.done ? doneWord(i.type) : i.type === 'bill' ? 'due' : 'expected'}` : i.time || 'Any time'}</small>
                 </span>
                 {i.type !== 'bill' && (
                   <span className="wwho">{splitWho(i.who).map((n) => <Avatar key={n} name={n} />)}</span>

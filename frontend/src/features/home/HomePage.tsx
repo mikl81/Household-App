@@ -234,15 +234,18 @@ export function HomePage() {
   const isLate = (i: Item) => isCheckable(i) && !i.done && !!to24(i.time) && to24(i.time) < nowHm;
   const isPast = (i: Item) => i.type === 'event' && !!to24(i.time) && to24(i.time) < nowHm;
   const late = todo.filter(isLate);
+  const pay = todays.filter((i) => i.type === 'income' && !i.done);
   const next = todays.find((i) => !i.done && !!to24(i.time) && to24(i.time) >= nowHm);
   const todayLevel: Level = late.length ? 'warn' : 'ok';
-  const todayStatus: StatusIcon = late.length ? 'clock' : todo.length || next ? 'hourglass' : todays.length ? 'check' : 'sun';
+  const todayStatus: StatusIcon = late.length ? 'clock' : todo.length || next || pay.length ? 'hourglass' : todays.length ? 'check' : 'sun';
   const todayVerdict = late.length
     ? `${late.length} late`
     : todo.length
       ? `${plural(todo.length, 'thing')} to do`
       : next
         ? 'Nothing to tick off'
+        : pay.length
+          ? 'Money due in'
         : todays.length
           ? 'All done'
           : 'Free day';
@@ -254,6 +257,8 @@ export function HomePage() {
       ? [late[0].time, `Late: ${label(late[0])}`]
       : todo.length
         ? [String(todo.length), 'to do, no set time']
+        : pay.length
+          ? [money(pay.reduce((a, i) => a + (i.amount ?? 0), 0)), 'expected today']
         : todays.length
           ? ['Done', 'nothing left today']
           : ['Free', 'nothing on the calendar'];
@@ -386,11 +391,12 @@ export function HomePage() {
             <ul className="dchecks">
               {todays.slice(0, 6).map((i) => {
                 const lateNow = isLate(i);
-                const meta = [lateNow && 'Late', i.who, i.type === 'event' ? i.where : i.type].filter(Boolean).join(' · ');
+                const paid = i.type === 'income' && `${billMoney(i.received ?? i.amount, money)} ${i.done ? 'received' : 'expected'}`;
+                const meta = [lateNow && 'Late', paid, i.who, i.type === 'event' ? i.where : i.type === 'income' ? '' : i.type].filter(Boolean).join(' · ');
                 return (
                   <li key={i.id} className={i.done ? 'done' : lateNow ? 'late' : isPast(i) ? 'past' : ''} style={{ '--k': itemColor(i) } as CSSProperties}>
-                    {isCheckable(i) ? (
-                      <label className="mcheck"><input type="checkbox" checked={i.done} onChange={(e) => setDone(i.id, e.target.checked)} aria-label={`Done: ${i.title}`} /></label>
+                    {isCheckable(i) || i.type === 'income' ? (
+                      <label className="mcheck"><input type="checkbox" checked={i.done} onChange={(e) => setDone(i.id, e.target.checked)} aria-label={`${i.type === 'income' ? 'Received' : 'Done'}: ${i.title}`} /></label>
                     ) : (
                       <i aria-hidden="true" />
                     )}

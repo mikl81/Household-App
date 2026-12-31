@@ -59,6 +59,9 @@ class TransactionIn(BaseModel):
     category_id: uuid.UUID | None = None
     is_income: bool = False
     amount_cents: int
+    # Sent when income is put back after deleting it: the paycheck it was for, and whether ticking that had added it.
+    pay_for: uuid.UUID | None = None
+    made_for_pay: bool = False
 
     @model_validator(mode="after")
     def income_or_category(self):
@@ -108,6 +111,7 @@ class ImportTransactionRow(BaseModel):
     category: str | None = Field(description="One the household has or the file adds; empty = not known")
     written_category: str = Field(description="The category as it is in the file")
     already: bool = Field(description="A saved transaction looks the same")
+    ticked_pay: str | None = Field(default=None, description="A ticked paycheck this could be, as its amount is close")
     saved_matches: int = Field(description="How many saved transactions look the same. Sent back when saving")
 
 

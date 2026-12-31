@@ -10,6 +10,7 @@ const PATHS: Record<ItemType, string[]> = {
   errand: ['M5.5 8.5h13l-1 12h-11z', 'M9 8.5V7a3 3 0 0 1 6 0v1.5'],
   chore: ['M17.5 3 13 11.5', 'M7.5 11.5h9.5l1.5 9H6z', 'M10 15.5v5', 'M13.5 15.5v5'],
   bill: ['M6 3.5h12v17l-3-2-3 2-3-2-3 2z', 'M14.3 8.6c-.4-.8-1.2-1.2-2.3-1.2-1.3 0-2.3.6-2.3 1.6 0 2.2 4.6 1.1 4.6 3.4 0 1-1 1.7-2.3 1.7-1.1 0-2-.5-2.4-1.3', 'M12 6v1.4', 'M12 14.1v1.4'],
+  income: ['M3.5 6.5h17v11h-17z', 'M12 9.4a2.6 2.6 0 1 1 0 5.2 2.6 2.6 0 0 1 0-5.2z', 'M6.7 12h.01', 'M17.3 12h.01'],
 };
 
 export function TypeIcon({ type, size = 16, className }: { type: ItemType; size?: number; className?: string }) {
